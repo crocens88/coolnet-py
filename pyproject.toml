@@ -20,6 +20,9 @@ dev = [
     "ruff",
 ]
 
+[project.scripts]
+coolnet = "coolnet.cli.main:run_cli"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

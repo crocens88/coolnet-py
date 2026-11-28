@@ -1,0 +1,914 @@
+# Mapa kodu repozytorium CoolNet
+
+<!-- Plik generowany automatycznie przez tools/sync_map.py. Nie edytuj ręcznie. -->
+
+## 1. Struktura fizyczna repozytorium
+
+- `pyproject.toml`
+- `.gitignore`
+- `docs/dziennik_operacyjny_i_status_projektu.md`
+- `docs/mapa_kodu.md`
+- `docs/mapa_zrealizowanego_kodu_pami_techniczna.md`
+- `docs/ramowy_plan_projektu_coolnet_py.md`
+- `docs/status.md`
+- `docs/zeszyt_01_jednostki_i_walidacja.md`
+- `docs/zeszyt_02_termodynamika_czynnikow.md`
+- `docs/zeszyt_03_katalogi_rur_i_armatury.md`
+- `docs/zeszyt_04_hydraulika_odcinka.md`
+- `docs/zeszyt_05_kryteria_chlodnicze_i_dwufaza.md`
+- `scripts/check.ps1`
+- `tools/sync_map.py`
+- `src/coolnet/__init__.py`
+- `src/coolnet/catalog/__init__.py`
+- `src/coolnet/catalog/factory_data.py`
+- `src/coolnet/catalog/losses.py`
+- `src/coolnet/catalog/models.py`
+- `src/coolnet/catalog/repository.py`
+- `src/coolnet/cli/__init__.py`
+- `src/coolnet/cli/__main__.py`
+- `src/coolnet/cli/main.py`
+- `src/coolnet/core/__init__.py`
+- `src/coolnet/core/cycle_balance.py`
+- `src/coolnet/core/hydraulics.py`
+- `src/coolnet/core/offline_tables.py`
+- `src/coolnet/core/pipe_sizing.py`
+- `src/coolnet/core/pipe_solver.py`
+- `src/coolnet/core/refrigeration_diag.py`
+- `src/coolnet/core/secondary_fluids.py`
+- `src/coolnet/core/thermo.py`
+- `src/coolnet/core/two_phase.py`
+- `src/coolnet/core/units.py`
+- `src/coolnet/core/validation.py`
+- `src/coolnet/gui_sandbox.py`
+- `tests/test_catalog_factory_data.py`
+- `tests/test_catalog_losses.py`
+- `tests/test_catalog_models.py`
+- `tests/test_catalog_repository.py`
+- `tests/test_cli.py`
+- `tests/test_cycle_balance.py`
+- `tests/test_gui_sandbox.py`
+- `tests/test_hydraulics.py`
+- `tests/test_m1_acceptance.py`
+- `tests/test_m2_acceptance.py`
+- `tests/test_offline_tables.py`
+- `tests/test_pipe_sizing.py`
+- `tests/test_pipe_solver.py`
+- `tests/test_refrigeration_diag.py`
+- `tests/test_secondary_fluids.py`
+- `tests/test_sync_map.py`
+- `tests/test_thermo.py`
+- `tests/test_two_phase.py`
+- `tests/test_units.py`
+- `tests/test_validation.py`
+
+## 2. Zrealizowane moduły i kontrakty techniczne
+
+### `src/coolnet/core/cycle_balance.py`
+Stateless evaporator energy balance and refrigerant mass flow calculations (SI).
+- **Importy wewnętrzne:** `coolnet.core.thermo`, `coolnet.core.validation`
+- **Klasy:**
+  - `class CycleBalanceError(ValueError)`
+  - `class CycleMode(StrEnum)`
+    - `SUBCRITICAL_DX = 'subcritical_dx'`
+    - `TRANSCRITICAL_DX = 'transcritical_dx'`
+    - `PUMPED_RECIRCULATION = 'pumped_recirculation'`
+  - `@dataclass(frozen=True, slots=True) class CycleBalanceInputSI`
+    - `fluid_name: str`
+    - `cooling_capacity_w: float`
+    - `mode: CycleMode = CycleMode.SUBCRITICAL_DX`
+    - `p_evap_pa: float | None = None`
+    - `t_evap_sat_k: float | None = None`
+    - `evap_sat_ref: SaturationReference = SaturationReference.DEW`
+    - `p_high_pa: float | None = None`
+    - `t_cond_sat_k: float | None = None`
+    - `cond_sat_ref: SaturationReference = SaturationReference.DEW`
+    - `subcooling_k: float | None = None`
+    - `t_liquid_k: float | None = None`
+    - `useful_superheat_k: float = 0.0`
+    - `line_superheat_k: float = 0.0`
+    - `recirculation_ratio: float = 1.0`
+  - `@dataclass(frozen=True, slots=True) class CycleBalanceResultSI`
+    - `fluid: str`
+    - `mode: CycleMode`
+    - `cooling_capacity_w: float`
+    - `p_evap_pa: float`
+    - `evap_saturation: SaturationStateSI`
+    - `p_high_pa: float | None`
+    - `high_side_state: FluidStateSI | None`
+    - `evap_inlet_state: FluidStateSI`
+    - `evap_outlet_state: FluidStateSI`
+    - `suction_line_end_state: FluidStateSI | None`
+    - `h_evap_in_j_kg: float`
+    - `h_evap_out_j_kg: float`
+    - `specific_refrigeration_effect_j_kg: float`
+    - `evap_inlet_quality: float`
+    - `evap_outlet_quality: float | None`
+    - `mass_flow_kg_s: float`
+    - `evaporated_mass_flow_kg_s: float`
+    - `warnings: tuple[ValidationIssue, ...] = ()`
+- **Funkcje:**
+  - `def solve_cycle_balance_si(request: CycleBalanceInputSI) -> CycleBalanceResultSI`
+
+### `src/coolnet/core/hydraulics.py`
+- **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.core.validation`
+- **Stałe:**
+  - `RE_LAMINAR_MAX: Final[float] = 2300.0`
+  - `RE_TURBULENT_MIN: Final[float] = 4000.0`
+  - `COLEBROOK_TOLERANCE: Final[float] = 1e-12`
+  - `COLEBROOK_MAX_ITER: Final[int] = 50`
+  - `CONE_ANGLE_TRANSITION_DEG: Final[float] = 45.0`
+- **Klasy:**
+  - `class HydraulicsError(ValueError)`
+  - `class PressureChokingError(HydraulicsError)`
+  - `class FlowRegime(StrEnum)`
+    - `REST = 'rest'`
+    - `LAMINAR = 'laminar'`
+    - `TRANSITIONAL = 'transitional'`
+    - `TURBULENT = 'turbulent'`
+  - `@dataclass(frozen=True, slots=True) class KinematicsResultSI`
+    - `mass_flow_kg_s: float`
+    - `area_m2: float`
+    - `mass_flux_kg_m2_s: float`
+    - `volume_flow_m3_s: float`
+    - `velocity_m_s: float`
+    - `dynamic_pressure_pa: float`
+    - `reynolds: float`
+    - `regime: FlowRegime`
+  - `@dataclass(frozen=True, slots=True) class AreaChangeSpecSI`
+    - `inlet_diameter_m: float`
+    - `outlet_diameter_m: float`
+    - `cone_angle_deg: float = 180.0`
+  - `@dataclass(frozen=True, slots=True) class ElementarySegmentResultSI`
+    - `kinematics: KinematicsResultSI`
+    - `friction_factor: float`
+    - `zeta_fittings: float`
+    - `zeta_area_changes: float`
+    - `zeta_extra: float`
+    - `zeta_total: float`
+    - `delta_p_lin_pa: float`
+    - `delta_p_loc_pa: float`
+    - `delta_p_friction_pa: float`
+    - `delta_p_stat_pa: float`
+    - `delta_p_tot_pa: float`
+    - `unit_friction_drop_pa_m: float`
+    - `outlet_pressure_pa: float | None`
+    - `local_losses_detail: LocalLossesResultSI`
+    - `warnings: tuple[ValidationIssue, ...] = ()`
+- **Funkcje:**
+  - `def compute_kinematics_si(mass_flow_kg_s: float, inner_diameter_m: float, rho_kg_m3: float, mu_pa_s: float, area_m2: float | None=None) -> KinematicsResultSI`
+  - `def friction_factor_si(reynolds: float, relative_roughness: float=0.0) -> float`
+  - `def area_change_zeta_si(inlet_diameter_m: float, outlet_diameter_m: float, reference_diameter_m: float, cone_angle_deg: float=180.0) -> float`
+  - `def evaluate_elementary_segment_si(*, length_m: float, inner_diameter_m: float, mass_flow_kg_s: float, rho_kg_m3: float, mu_pa_s: float, roughness_m: float=0.0, elevation_change_m: float=0.0, fittings: Sequence[InstalledFittingSI]=(), area_changes: Sequence[AreaChangeSpecSI]=(), zeta_extra: float=0.0, inlet_pressure_pa: float | None=None, min_valid_pressure_pa: float=0.0, is_compressible: bool=False) -> ElementarySegmentResultSI`
+
+### `src/coolnet/core/offline_tables.py`
+Bezstanowy moduł stabelaryzowanych właściwości czynników w SI (tryb offline).
+- **Importy wewnętrzne:** `coolnet.core.thermo`, `coolnet.core.validation`
+- **Stałe:**
+  - `SATURATION_GUARD_K: Final[float] = 0.02`
+  - `ZEOTROPIC_GLIDE_THRESHOLD_K: Final[float] = 0.05`
+- **Klasy:**
+  - `class OfflineTableError(ValueError)`
+  - `@dataclass(frozen=True, slots=True) class SaturationTable1DSI`
+    - `p_pa: tuple[float, ...]`
+    - `t_bubble_k: tuple[float, ...]`
+    - `t_dew_k: tuple[float, ...]`
+    - `rho_liq_kg_m3: tuple[float, ...]`
+    - `rho_vap_kg_m3: tuple[float, ...]`
+    - `mu_liq_pa_s: tuple[float, ...]`
+    - `mu_vap_pa_s: tuple[float, ...]`
+    - `h_liq_j_kg: tuple[float, ...]`
+    - `h_vap_j_kg: tuple[float, ...]`
+    - `surface_tension_n_m: tuple[float, ...] | None = None`
+  - `@dataclass(frozen=True, slots=True) class SinglePhaseGrid2DSI`
+    - `p_pa: tuple[float, ...]`
+    - `delta_t_k: tuple[float, ...]`
+    - `rho_kg_m3: tuple[tuple[float, ...], ...]`
+    - `mu_pa_s: tuple[tuple[float, ...], ...]`
+    - `h_j_kg: tuple[tuple[float, ...], ...]`
+    - `s_j_kg_k: tuple[tuple[float, ...], ...]`
+  - `@dataclass(frozen=True, slots=True) class OfflineFluidTableSI`
+    - `fluid: str`
+    - `saturation: SaturationTable1DSI`
+    - `subcooled_liquid: SinglePhaseGrid2DSI`
+    - `superheated_vapor: SinglePhaseGrid2DSI`
+- **Funkcje:**
+  - `def validate_offline_table_si(table: OfflineFluidTableSI) -> None`
+  - `def offline_saturation_from_pressure_si(table: OfflineFluidTableSI, p_abs_pa: float) -> SaturationStateSI`
+  - `def offline_saturation_from_temperature_si(table: OfflineFluidTableSI, t_sat_k: float, reference: SaturationReference=SaturationReference.DEW) -> SaturationStateSI`
+  - `def offline_state_from_p_subcooling_si(table: OfflineFluidTableSI, p_abs_pa: float, subcooling_k: float) -> FluidStateSI`
+  - `def offline_state_from_p_superheat_si(table: OfflineFluidTableSI, p_abs_pa: float, superheat_k: float) -> FluidStateSI`
+  - `def offline_state_from_pt_si(table: OfflineFluidTableSI, p_abs_pa: float, t_k: float, expected_phase: ExpectedPhase | None=None) -> FluidStateSI`
+  - `def offline_table_to_dict(table: OfflineFluidTableSI) -> dict[str, Any]`
+  - `def offline_table_from_dict(payload: Mapping[str, Any]) -> OfflineFluidTableSI`
+
+### `src/coolnet/core/pipe_sizing.py`
+- **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.core.hydraulics`, `coolnet.core.pipe_solver`, `coolnet.core.refrigeration_diag`, `coolnet.core.validation`
+- **Stałe:**
+  - `DOUBLE_RISER_DP_TOL_PA: Final[float] = 5.0`
+  - `DOUBLE_RISER_PHI_TOL: Final[float] = 1e-05`
+  - `DOUBLE_RISER_MAX_ITER: Final[int] = 40`
+- **Klasy:**
+  - `class PipeSizingError(ValueError)`
+  - `class SizingStatus(StrEnum)`
+    - `SINGLE_PIPE_SELECTED = 'single_pipe_selected'`
+    - `DOUBLE_RISER_RECOMMENDED = 'double_riser_recommended'`
+    - `NO_SUITABLE_PIPE = 'no_suitable_pipe'`
+  - `@dataclass(frozen=True, slots=True) class PipeSizingInputSI`
+    - `candidates: tuple[PipeSnapshotSI, ...]`
+    - `zone: PipelineZone`
+    - `length_m: float`
+    - `mass_flow_nominal_kg_s: float`
+    - `boundary: BoundaryStateInputSI`
+    - `direction: CalculationDirection = CalculationDirection.FORWARD`
+    - `fluid_name: str | None = None`
+    - `secondary_fluid: SecondaryFluidSpecSI | None = None`
+    - `elevation_change_m: float = 0.0`
+    - `fittings: tuple[InstalledFittingSI, ...] = ()`
+    - `area_changes: tuple[AreaChangeSpecSI, ...] = ()`
+    - `zeta_extra: float = 0.0`
+    - `min_load_fraction: float = 1.0`
+    - `design_pressure_pa: float | None = None`
+    - `criteria: ZoneDesignCriteriaSI | None = None`
+    - `max_delta_p_friction_pa: float | None = None`
+    - `max_unit_friction_drop_pa_m: float | None = None`
+    - `allow_double_riser: bool = True`
+  - `@dataclass(frozen=True, slots=True) class PipeCandidateEvaluationSI`
+    - `pipe: PipeSnapshotSI`
+    - `is_feasible: bool`
+    - `is_feasible_at_nominal_only: bool`
+    - `run_result: PipeSegmentRunResultSI | None`
+    - `diagnostics: SegmentDiagnosticsResultSI | None`
+    - `rejection_reasons: tuple[str, ...] = ()`
+  - `@dataclass(frozen=True, slots=True) class DoubleRiserRecommendationSI`
+    - `small_riser: PipeSnapshotSI`
+    - `auxiliary_riser: PipeSnapshotSI`
+    - `small_riser_part_load_result: PipeSegmentRunResultSI`
+    - `small_riser_part_load_diagnostics: SegmentDiagnosticsResultSI`
+    - `small_riser_nominal_result: PipeSegmentRunResultSI`
+    - `small_riser_nominal_diagnostics: SegmentDiagnosticsResultSI`
+    - `auxiliary_riser_nominal_result: PipeSegmentRunResultSI`
+    - `auxiliary_riser_nominal_diagnostics: SegmentDiagnosticsResultSI`
+    - `small_riser_mass_flow_nominal_kg_s: float`
+    - `auxiliary_riser_mass_flow_nominal_kg_s: float`
+    - `nominal_pressure_drop_pa: float`
+  - `@dataclass(frozen=True, slots=True) class PipeSizingResultSI`
+    - `status: SizingStatus`
+    - `zone: PipelineZone`
+    - `criteria: ZoneDesignCriteriaSI`
+    - `selected_pipe: PipeSnapshotSI | None`
+    - `selected_evaluation: PipeCandidateEvaluationSI | None`
+    - `double_riser: DoubleRiserRecommendationSI | None`
+    - `evaluations: tuple[PipeCandidateEvaluationSI, ...]`
+    - `issues: tuple[ValidationIssue, ...] = ()`
+- **Funkcje:**
+  - `def solve_parallel_riser_split_si(*, small_riser: PipeSnapshotSI, auxiliary_riser: PipeSnapshotSI, request: PipeSizingInputSI) -> tuple[PipeSegmentRunResultSI, PipeSegmentRunResultSI]`
+  - `def select_pipe_from_series_si(request: PipeSizingInputSI) -> PipeSizingResultSI`
+
+### `src/coolnet/core/pipe_solver.py`
+- **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.core.hydraulics`, `coolnet.core.secondary_fluids`, `coolnet.core.thermo`, `coolnet.core.validation`
+- **Importy zewnętrzne:** `CoolProp`
+- **Stałe:**
+  - `DISCRETIZATION_REL_DP_THRESHOLD: Final[float] = 0.02`
+  - `DISCRETIZATION_STEP_REL_DP: Final[float] = 0.01`
+  - `MIN_GAS_SEGMENTS: Final[int] = 5`
+  - `MAX_GAS_SEGMENTS: Final[int] = 100`
+  - `MACH_CHOKING_LIMIT: Final[float] = 0.8`
+  - `SECANT_PRESSURE_TOL_PA: Final[float] = 0.1`
+  - `SECANT_MAX_ITER: Final[int] = 40`
+  - `FLASH_GAS_ENTHALPY_TOL_J_KG: Final[float] = 0.01`
+- **Klasy:**
+  - `class PipeSolverError(HydraulicsError)`
+  - `class FlashGasError(PipeSolverError)`
+  - `class AcousticChokingError(PipeSolverError)`
+  - `class CalculationDirection(StrEnum)`
+    - `FORWARD = 'forward'`
+    - `BACKWARD = 'backward'`
+  - `@dataclass(frozen=True, slots=True) class SecondaryFluidSpecSI`
+    - `carrier: SecondaryFluidType | str`
+    - `mass_fraction: float = 0.0`
+  - `@dataclass(frozen=True, slots=True) class BoundaryStateInputSI`
+    - `p_abs_pa: float`
+    - `t_k: float | None = None`
+    - `enthalpy_j_kg: float | None = None`
+    - `superheat_k: float | None = None`
+    - `subcooling_k: float | None = None`
+  - `@dataclass(frozen=True, slots=True) class EndpointStateSI`
+    - `p_abs_pa: float`
+    - `t_k: float`
+    - `rho_kg_m3: float`
+    - `mu_pa_s: float`
+    - `h_j_kg: float`
+    - `phase: PhaseRegion | None`
+    - `velocity_m_s: float`
+    - `reynolds: float`
+    - `regime: FlowRegime`
+    - `mach_number: float | None`
+  - `@dataclass(frozen=True, slots=True) class PipeSegmentRunInputSI`
+    - `pipe: PipeSnapshotSI`
+    - `length_m: float`
+    - `mass_flow_kg_s: float`
+    - `boundary: BoundaryStateInputSI`
+    - `direction: CalculationDirection = CalculationDirection.FORWARD`
+    - `fluid_name: str | None = None`
+    - `secondary_fluid: SecondaryFluidSpecSI | None = None`
+    - `elevation_change_m: float = 0.0`
+    - `fittings: tuple[InstalledFittingSI, ...] = ()`
+    - `area_changes: tuple[AreaChangeSpecSI, ...] = ()`
+    - `zeta_extra: float = 0.0`
+  - `@dataclass(frozen=True, slots=True) class PipeSegmentRunResultSI`
+    - `fluid_label: str`
+    - `is_compressible: bool`
+    - `direction: CalculationDirection`
+    - `num_segments: int`
+    - `mass_flow_kg_s: float`
+    - `inlet: EndpointStateSI`
+    - `outlet: EndpointStateSI`
+    - `v_max_m_s: float`
+    - `mach_max: float | None`
+    - `friction_factor_mean: float`
+    - `zeta_total: float`
+    - `delta_p_lin_pa: float`
+    - `delta_p_loc_pa: float`
+    - `delta_p_friction_pa: float`
+    - `delta_p_stat_pa: float`
+    - `delta_p_acc_pa: float`
+    - `delta_p_tot_pa: float`
+    - `unit_friction_drop_pa_m: float`
+    - `warnings: tuple[ValidationIssue, ...] = ()`
+- **Funkcje:**
+  - `def compute_speed_of_sound_si(canonical_fluid: str, p_abs_pa: float, t_k: float, s_j_kg_k: float, rho_kg_m3: float, phase: PhaseRegion) -> float`
+  - `def solve_pipe_segment_si(run: PipeSegmentRunInputSI) -> PipeSegmentRunResultSI`
+
+### `src/coolnet/core/refrigeration_diag.py`
+- **Importy wewnętrzne:** `coolnet.core.pipe_solver`, `coolnet.core.thermo`, `coolnet.core.validation`
+- **Stałe:**
+  - `DEFAULT_OIL_DENSITY_KG_M3: Final[float] = 950.0`
+  - `RISER_SLOPE_THRESHOLD: Final[float] = 0.02`
+  - `WALLIS_JG_STAR_RISER: Final[float] = 0.8`
+  - `WALLIS_JG_STAR_HORIZONTAL: Final[float] = 0.5`
+  - `MIN_OIL_VELOCITY_FLOOR_M_S: Final[float] = 1.0`
+  - `DEFAULT_MIN_SUBCOOLING_K: Final[float] = 2.0`
+  - `FLASH_PRESSURE_TOL_PA: Final[float] = 0.1`
+  - `FLASH_PRESSURE_MAX_ITER: Final[int] = 60`
+- **Klasy:**
+  - `class RefrigerationDiagError(ValueError)`
+  - `class PipelineZone(StrEnum)`
+    - `SUCTION = 'suction'`
+    - `DISCHARGE = 'discharge'`
+    - `LIQUID = 'liquid'`
+    - `CONDENSATE_DRAIN = 'condensate_drain'`
+    - `TWO_PHASE = 'two_phase'`
+    - `SECONDARY_FLUID = 'secondary_fluid'`
+  - `class PipeOrientation(StrEnum)`
+    - `RISER = 'riser'`
+    - `HORIZONTAL_OR_DOWN = 'horizontal_or_down'`
+  - `@dataclass(frozen=True, slots=True) class ZoneDesignCriteriaSI`
+    - `zone: PipelineZone`
+    - `max_delta_t_sat_k: float | None`
+    - `min_subcooling_k: float | None`
+    - `max_velocity_m_s: float`
+    - `check_oil_return: bool`
+    - `oil_density_kg_m3: float = DEFAULT_OIL_DENSITY_KG_M3`
+    - `wallis_jg_riser: float = WALLIS_JG_STAR_RISER`
+    - `wallis_jg_horizontal: float = WALLIS_JG_STAR_HORIZONTAL`
+    - `min_oil_velocity_floor_m_s: float = MIN_OIL_VELOCITY_FLOOR_M_S`
+    - `sat_reference: SaturationReference | None = None`
+  - `@dataclass(frozen=True, slots=True) class SaturationDropResultSI`
+    - `fluid: str | None`
+    - `sat_reference: SaturationReference | None`
+    - `t_sat_in_k: float | None`
+    - `t_sat_out_k: float | None`
+    - `delta_t_sat_tot_k: float | None`
+    - `delta_t_sat_friction_k: float | None`
+    - `subcooling_in_k: float | None`
+    - `subcooling_out_k: float | None`
+    - `p_flash_pa: float | None`
+    - `flash_pressure_margin_pa: float | None`
+    - `missing_subcooling_k: float | None`
+    - `has_flash_gas: bool`
+    - `is_delta_t_sat_ok: bool`
+    - `is_subcooling_ok: bool`
+    - `issues: tuple[ValidationIssue, ...] = ()`
+  - `@dataclass(frozen=True, slots=True) class VelocityOilResultSI`
+    - `orientation: PipeOrientation`
+    - `v_min_nominal_m_s: float`
+    - `v_max_nominal_m_s: float`
+    - `v_min_part_load_m_s: float`
+    - `v_max_limit_m_s: float`
+    - `is_max_velocity_ok: bool`
+    - `oil_return_checked: bool`
+    - `v_min_oil_m_s: float | None`
+    - `wallis_jg_star_nominal: float | None`
+    - `wallis_jg_star_part_load: float | None`
+    - `is_oil_return_nominal_ok: bool`
+    - `is_oil_return_part_load_ok: bool`
+    - `issues: tuple[ValidationIssue, ...] = ()`
+  - `@dataclass(frozen=True, slots=True) class SegmentDiagnosticsResultSI`
+    - `zone: PipelineZone`
+    - `criteria: ZoneDesignCriteriaSI`
+    - `saturation_diag: SaturationDropResultSI`
+    - `velocity_oil_diag: VelocityOilResultSI`
+    - `is_all_ok: bool`
+    - `issues: tuple[ValidationIssue, ...] = ()`
+- **Funkcje:**
+  - `def default_zone_criteria_si(zone: PipelineZone, fluid_name: str | None=None) -> ZoneDesignCriteriaSI`
+  - `def classify_pipe_orientation(length_m: float, elevation_change_m: float) -> PipeOrientation`
+  - `def compute_flash_pressure_si(fluid_name: str, enthalpy_j_kg: float) -> float`
+  - `def evaluate_saturation_and_subcooling_si(*, fluid_name: str | None, zone: PipelineZone, p_in_pa: float, p_out_pa: float, delta_p_friction_pa: float, enthalpy_j_kg: float | None=None, criteria: ZoneDesignCriteriaSI | None=None) -> SaturationDropResultSI`
+  - `def evaluate_velocity_and_oil_return_si(*, zone: PipelineZone, inner_diameter_m: float, length_m: float, elevation_change_m: float, rho_kg_m3: float, v_min_nominal_m_s: float, v_max_nominal_m_s: float, fluid_name: str | None=None, min_load_fraction: float=1.0, mass_flow_kg_s: float | None=None, criteria: ZoneDesignCriteriaSI | None=None) -> VelocityOilResultSI`
+  - `def evaluate_pipe_segment_diagnostics_si(*, result: PipeSegmentRunResultSI, zone: PipelineZone, inner_diameter_m: float, length_m: float, elevation_change_m: float=0.0, fluid_name: str | None=None, min_load_fraction: float=1.0, criteria: ZoneDesignCriteriaSI | None=None) -> SegmentDiagnosticsResultSI`
+
+### `src/coolnet/core/secondary_fluids.py`
+Bezstanowy moduł właściwości termodynamicznych i transportowych nośników ciepła (SI).
+- **Importy wewnętrzne:** `coolnet.core.validation`
+- **Importy zewnętrzne:** `CoolProp`
+- **Stałe:**
+  - `GLYCOL_MASS_FRACTION_MAX: Final[float] = 0.6`
+  - `FREEZE_MARGIN_WARN_K: Final[float] = 5.0`
+  - `WATER_FREEZE_TEMP_K: Final[float] = 273.15`
+  - `WATER_CRIT_PRESSURE_PA: Final[float] = 22064000.0`
+  - `MOLAR_MASS_WATER_KG_MOL: Final[float] = 0.01801528`
+  - `MOLAR_MASS_MEG_KG_MOL: Final[float] = 0.062068`
+  - `MOLAR_MASS_MPG_KG_MOL: Final[float] = 0.076095`
+  - `RHO_WATER_20C_KG_M3: Final[float] = 998.21`
+  - `RHO_MEG_20C_KG_M3: Final[float] = 1113.2`
+  - `RHO_MPG_20C_KG_M3: Final[float] = 1036.2`
+- **Klasy:**
+  - `class SecondaryFluidError(ValueError)`
+  - `class SecondaryFluidType(StrEnum)`
+    - `WATER = 'water'`
+    - `ETHYLENE_GLYCOL = 'MEG'`
+    - `PROPYLENE_GLYCOL = 'MPG'`
+  - `@dataclass(frozen=True, slots=True) class SecondaryFluidStateSI`
+    - `carrier: SecondaryFluidType`
+    - `mass_fraction: float`
+    - `p_abs_pa: float`
+    - `t_k: float`
+    - `rho_kg_m3: float`
+    - `mu_pa_s: float`
+    - `cp_j_kg_k: float`
+    - `h_j_kg: float`
+    - `t_freeze_k: float`
+    - `freeze_margin_k: float`
+    - `t_boil_k: float | None`
+    - `warnings: tuple[str, ...] = ()`
+- **Funkcje:**
+  - `def resolve_secondary_fluid_type(carrier: SecondaryFluidType | str) -> SecondaryFluidType`
+  - `def glycol_volume_to_mass_fraction(carrier: SecondaryFluidType | str, volume_fraction: float) -> float`
+  - `def clear_secondary_fluid_cache() -> None`
+  - `def secondary_fluid_state_si(carrier: SecondaryFluidType | str, p_abs_pa: float, t_k: float, mass_fraction: float=0.0) -> SecondaryFluidStateSI`
+  - `def mass_flow_from_heat_power_si(heat_power_w: float, cp_j_kg_k: float, temp_delta_k: float) -> float`
+
+### `src/coolnet/core/thermo.py`
+Wlasciwosci termodynamiczne i transportowe czynnikow chlodniczych (CoolProp, SI).
+- **Importy wewnętrzne:** `coolnet.core.validation`
+- **Importy zewnętrzne:** `CoolProp`
+- **Klasy:**
+  - `class ThermoError(ValueError)`
+  - `class SaturationReference(StrEnum)`
+    - `DEW = 'dew'`
+    - `BUBBLE = 'bubble'`
+    - `MIDPOINT = 'midpoint'`
+  - `class PhaseRegion(StrEnum)`
+    - `SUBCOOLED_LIQUID = 'subcooled_liquid'`
+    - `SATURATED_LIQUID = 'saturated_liquid'`
+    - `TWO_PHASE = 'two_phase'`
+    - `SATURATED_VAPOR = 'saturated_vapor'`
+    - `SUPERHEATED_VAPOR = 'superheated_vapor'`
+    - `SUPERCRITICAL = 'supercritical'`
+  - `class ExpectedPhase(StrEnum)`
+    - `LIQUID = 'liquid'`
+    - `VAPOR = 'vapor'`
+  - `@dataclass(frozen=True, slots=True) class FluidMetadata`
+    - `input_name: str`
+    - `canonical_name: str`
+    - `molar_mass_kg_mol: float`
+    - `t_crit_k: float`
+    - `p_crit_pa: float`
+    - `t_min_k: float`
+    - `t_max_k: float`
+    - `p_max_pa: float`
+    - `is_zeotropic: bool`
+    - `glide_test_k: float`
+    - `has_viscosity: bool`
+  - `@dataclass(frozen=True, slots=True) class SaturationStateSI`
+    - `fluid: str`
+    - `p_sat_pa: float`
+    - `t_bubble_k: float`
+    - `t_dew_k: float`
+    - `glide_k: float`
+    - `rho_liq_kg_m3: float`
+    - `rho_vap_kg_m3: float`
+    - `mu_liq_pa_s: float | None`
+    - `mu_vap_pa_s: float | None`
+    - `h_liq_j_kg: float`
+    - `h_vap_j_kg: float`
+    - `h_vap_latent_j_kg: float`
+    - `surface_tension_n_m: float | None`
+    - `is_supercritical: bool = False`
+  - `@dataclass(frozen=True, slots=True) class FluidStateSI`
+    - `fluid: str`
+    - `p_abs_pa: float`
+    - `t_k: float`
+    - `rho_kg_m3: float`
+    - `mu_pa_s: float | None`
+    - `h_j_kg: float`
+    - `s_j_kg_k: float`
+    - `quality: float | None`
+    - `phase: PhaseRegion`
+    - `warnings: tuple[str, ...] = ()`
+- **Funkcje:**
+  - `def clear_thermo_cache() -> None`
+  - `def resolve_fluid(fluid_name: str) -> FluidMetadata`
+  - `def saturation_from_pressure_si(fluid_name: str, p_abs_pa: float) -> SaturationStateSI`
+  - `def saturation_from_temperature_si(fluid_name: str, t_sat_k: float, reference: SaturationReference=SaturationReference.DEW) -> SaturationStateSI`
+  - `def state_from_pt_si(fluid_name: str, p_abs_pa: float, t_k: float, expected_phase: ExpectedPhase | None=None) -> FluidStateSI`
+  - `def state_from_p_superheat_si(fluid_name: str, p_abs_pa: float, superheat_k: float) -> FluidStateSI`
+  - `def state_from_p_subcooling_si(fluid_name: str, p_abs_pa: float, subcooling_k: float) -> FluidStateSI`
+  - `def state_from_ph_si(fluid_name: str, p_abs_pa: float, enthalpy_j_kg: float) -> FluidStateSI`
+
+### `src/coolnet/core/two_phase.py`
+Hydraulika i hydrostatyka przeplywu dwufazowego ciecz-para w ukladzie SI.
+- **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.core.hydraulics`, `coolnet.core.thermo`, `coolnet.core.validation`
+- **Stałe:**
+  - `TWO_PHASE_DISCRETIZATION_REL_DP: Final[float] = 0.02`
+  - `TWO_PHASE_STEP_REL_DP: Final[float] = 0.01`
+  - `TWO_PHASE_MIN_SEGMENTS: Final[int] = 5`
+  - `TWO_PHASE_MAX_SEGMENTS: Final[int] = 100`
+  - `TWO_PHASE_CHOKING_ACC_RATIO: Final[float] = 0.8`
+  - `TWO_PHASE_SUBSTEP_TOL_PA: Final[float] = 0.1`
+  - `TWO_PHASE_SUBSTEP_MAX_ITER: Final[int] = 12`
+- **Klasy:**
+  - `class TwoPhaseError(HydraulicsError)`
+  - `class TwoPhaseChokingError(TwoPhaseError)`
+  - `class TwoPhaseEvolutionMode(StrEnum)`
+    - `ISENTHALPIC = 'isenthalpic'`
+    - `CONSTANT_QUALITY = 'constant_quality'`
+  - `@dataclass(frozen=True, slots=True) class VoidFractionResultSI`
+    - `quality: float`
+    - `void_fraction: float`
+    - `rho_slip_kg_m3: float`
+    - `rho_hom_kg_m3: float`
+    - `v_mom_m3_kg: float`
+    - `used_homogeneous_fallback: bool`
+  - `@dataclass(frozen=True, slots=True) class TwoPhaseEndpointStateSI`
+    - `p_abs_pa: float`
+    - `t_k: float`
+    - `t_bubble_k: float`
+    - `t_dew_k: float`
+    - `quality: float`
+    - `h_j_kg: float`
+    - `void_fraction: float`
+    - `rho_slip_kg_m3: float`
+    - `rho_hom_kg_m3: float`
+    - `v_mom_m3_kg: float`
+    - `v_hom_m_s: float`
+    - `v_liq_m_s: float`
+    - `v_vap_m_s: float`
+  - `@dataclass(frozen=True, slots=True) class TwoPhasePipeInputSI`
+    - `fluid_name: str`
+    - `pipe: PipeSnapshotSI`
+    - `length_m: float`
+    - `mass_flow_kg_s: float`
+    - `p_in_pa: float`
+    - `quality_in: float | None = None`
+    - `enthalpy_in_j_kg: float | None = None`
+    - `evolution_mode: TwoPhaseEvolutionMode = TwoPhaseEvolutionMode.ISENTHALPIC`
+    - `elevation_change_m: float = 0.0`
+    - `fittings: tuple[InstalledFittingSI, ...] = ()`
+    - `area_changes: tuple[AreaChangeSpecSI, ...] = ()`
+    - `zeta_extra: float = 0.0`
+  - `@dataclass(frozen=True, slots=True) class TwoPhasePipeResultSI`
+    - `fluid: str`
+    - `evolution_mode: TwoPhaseEvolutionMode`
+    - `num_segments: int`
+    - `mass_flow_kg_s: float`
+    - `mass_flux_kg_m2_s: float`
+    - `inlet: TwoPhaseEndpointStateSI`
+    - `outlet: TwoPhaseEndpointStateSI`
+    - `delta_p_lin_pa: float`
+    - `delta_p_loc_pa: float`
+    - `delta_p_friction_pa: float`
+    - `delta_p_stat_pa: float`
+    - `delta_p_acc_pa: float`
+    - `delta_p_tot_pa: float`
+    - `unit_friction_drop_pa_m: float`
+    - `delta_t_sat_dew_k: float`
+    - `warnings: tuple[ValidationIssue, ...] = ()`
+- **Funkcje:**
+  - `def compute_void_fraction_si(*, quality: float, mass_flux_kg_m2_s: float, rho_liq_kg_m3: float, rho_vap_kg_m3: float, surface_tension_n_m: float | None) -> VoidFractionResultSI`
+  - `def compute_msh_friction_gradient_si(*, quality: float, mass_flux_kg_m2_s: float, inner_diameter_m: float, roughness_m: float, rho_liq_kg_m3: float, rho_vap_kg_m3: float, mu_liq_pa_s: float, mu_vap_pa_s: float) -> float`
+  - `def solve_two_phase_pipe_si(run: TwoPhasePipeInputSI) -> TwoPhasePipeResultSI`
+
+### `src/coolnet/core/units.py`
+Bezstanowy modul konwersji jednostek inzynierskich na uklad SI i z powrotem.
+- **Stałe:**
+  - `STANDARD_ATMOSPHERE_PA: Final[float] = 101325.0`
+  - `KELVIN_OFFSET: Final[float] = 273.15`
+  - `P_ATM_MIN_PA: Final[float] = 30000.0`
+  - `P_ATM_MAX_PA: Final[float] = 115000.0`
+- **Klasy:**
+  - `class UnitConversionError(ValueError)`
+  - `class QuantityCategory(StrEnum)`
+    - `LENGTH = 'length'`
+    - `AREA = 'area'`
+    - `VOLUME = 'volume'`
+    - `MASS_FLOW = 'mass_flow'`
+    - `VOLUME_FLOW = 'volume_flow'`
+    - `VELOCITY = 'velocity'`
+    - `DENSITY = 'density'`
+    - `DYNAMIC_VISCOSITY = 'dynamic_viscosity'`
+    - `SPECIFIC_ENTHALPY = 'specific_enthalpy'`
+    - `POWER = 'power'`
+- **Funkcje:**
+  - `def to_si(value: float, unit: str, category: QuantityCategory) -> float`
+  - `def from_si(value_si: float, target_unit: str, category: QuantityCategory) -> float`
+  - `def convert_proportional(value: float, from_unit: str, to_unit: str, category: QuantityCategory) -> float`
+  - `def temp_to_si(value: float, unit: str) -> float`
+  - `def temp_from_si(temp_k: float, target_unit: str) -> float`
+  - `def temp_delta_to_si(delta_value: float, unit: str) -> float`
+  - `def temp_delta_from_si(delta_k: float, target_unit: str) -> float`
+  - `def pressure_state_to_si(value: float, unit: str, p_atm_pa: float=STANDARD_ATMOSPHERE_PA) -> float`
+  - `def pressure_state_from_si(p_abs_pa: float, target_unit: str, p_atm_pa: float=STANDARD_ATMOSPHERE_PA) -> float`
+  - `def pressure_delta_to_si(delta_value: float, unit: str) -> float`
+  - `def pressure_delta_from_si(delta_pa: float, target_unit: str) -> float`
+
+### `src/coolnet/core/validation.py`
+Bezstanowa bramka walidacji fizycznej i geometrycznej wejscia w ukladzie SI.
+- **Stałe:**
+  - `STANDARD_GRAVITY_M_S2: Final[float] = 9.80665`
+  - `REL_TOLERANCE: Final[float] = 1e-12`
+  - `MASS_FLOW_ZERO_THRESHOLD_KG_S: Final[float] = 1e-09`
+  - `LENGTH_TOLERANCE_M: Final[float] = 1e-06`
+  - `P_ABS_MAX_PA: Final[float] = 50000000.0`
+  - `TEMP_MIN_K: Final[float] = 50.0`
+  - `TEMP_MAX_K: Final[float] = 600.0`
+  - `INNER_DIAMETER_MIN_M: Final[float] = 0.0005`
+  - `INNER_DIAMETER_MAX_M: Final[float] = 1.5`
+  - `REL_ROUGHNESS_WARN_LIMIT: Final[float] = 0.05`
+  - `PIPE_LENGTH_WARN_LIMIT_M: Final[float] = 500.0`
+- **Klasy:**
+  - `class ValidationSeverity(StrEnum)`
+    - `ERROR = 'error'`
+    - `WARNING = 'warning'`
+  - `@dataclass(frozen=True, slots=True) class ValidationIssue`
+    - `field: str`
+    - `code: str`
+    - `message: str`
+    - `severity: ValidationSeverity`
+  - `class InputValidationError(ValueError)`
+    - `def __init__(self, issues: list[ValidationIssue] | tuple[ValidationIssue, ...]) -> None`
+  - `@dataclass(frozen=True, slots=True) class PipeSegmentSIInput`
+    - `p_abs_pa: float`
+    - `inner_diameter_m: float`
+    - `length_m: float`
+    - `elevation_change_m: float = 0.0`
+    - `roughness_m: float = 0.0`
+    - `mass_flow_kg_s: float = 0.0`
+    - `temp_k: float | None = None`
+    - `heat_power_w: float | None = None`
+    - `zeta_values: tuple[float, ...] = ()`
+    - `kv_values: tuple[float, ...] = ()`
+  - `@dataclass(frozen=True, slots=True) class ValidatedPipeSegmentSI`
+    - `data: PipeSegmentSIInput`
+    - `warnings: tuple[ValidationIssue, ...]`
+- **Funkcje:**
+  - `def normalize_mass_flow_si(mass_flow_kg_s: float) -> float`
+  - `def validate_thermo_bounds_si(p_abs_pa: float, temp_k: float | None=None) -> None`
+  - `def validate_pipe_segment_si(segment: PipeSegmentSIInput) -> ValidatedPipeSegmentSI`
+
+### `src/coolnet/catalog/factory_data.py`
+Niemodyfikowalna baza fabryczna (Warstwa 1 katalogu) w jednostkach SI.
+- **Importy wewnętrzne:** `coolnet.catalog.models`
+- **Stałe:**
+  - `MAT_CU_DHP: Final[str] = 'cu_dhp'`
+  - `MAT_CUFE2P_K65: Final[str] = 'cufe2p_k65'`
+  - `MAT_STEEL_CARBON: Final[str] = 'steel_carbon'`
+  - `MAT_STEEL_STAINLESS: Final[str] = 'steel_stainless'`
+  - `MAT_PPR: Final[str] = 'ppr'`
+  - `MAT_PE100: Final[str] = 'pe100'`
+- **Funkcje:**
+  - `def get_factory_materials() -> tuple[MaterialSpecSI, ...]`
+  - `def get_factory_pipes() -> tuple[PipeSpecSI, ...]`
+  - `def get_factory_fittings() -> tuple[FittingSpecSI, ...]`
+  - `def get_factory_material(material_id: str) -> MaterialSpecSI`
+  - `def get_factory_pipe(pipe_id: str) -> PipeSpecSI`
+  - `def get_factory_fitting(fitting_id: str) -> FittingSpecSI`
+  - `def get_factory_pipes_by_material(material_id: str) -> tuple[PipeSpecSI, ...]`
+
+### `src/coolnet/catalog/losses.py`
+Stateless SI local hydraulic loss calculations for catalog fittings and valves.
+- **Importy wewnętrzne:** `coolnet.catalog.models`, `coolnet.core.validation`
+- **Stałe:**
+  - `CRANE_MIN_ROUGHNESS_M: Final[float] = 1e-07`
+  - `KV_DELTA_P_FACTOR_SI: Final[float] = 1296000000.0`
+  - `KV_ZETA_FACTOR_SI: Final[float] = 2592000000.0`
+  - `KV_COMPRESSIBILITY_WARN_RATIO: Final[float] = 0.1`
+- **Klasy:**
+  - `@dataclass(frozen=True, slots=True) class InstalledFittingSI`
+    - `fitting: FittingSnapshotSI`
+    - `count: int = 1`
+  - `@dataclass(frozen=True, slots=True) class FittingLossItemResultSI`
+    - `fitting_id: str`
+    - `name: str`
+    - `model_type: LossModelType`
+    - `count: int`
+    - `zeta_unit: float`
+    - `zeta_total: float`
+    - `delta_p_unit_pa: float`
+    - `delta_p_total_pa: float`
+  - `@dataclass(frozen=True, slots=True) class LocalLossesResultSI`
+    - `items: tuple[FittingLossItemResultSI, ...]`
+    - `zeta_sum: float`
+    - `delta_p_miejsc_pa: float`
+    - `warnings: tuple[ValidationIssue, ...] = ()`
+- **Funkcje:**
+  - `def crane_turbulent_friction_factor(inner_diameter_m: float, roughness_m: float) -> float`
+  - `def effective_zeta_si(fitting: FittingSnapshotSI | FittingSpecSI, inner_diameter_m: float, roughness_m: float=0.0, friction_factor: float | None=None) -> float`
+  - `def evaluate_local_losses_si(fittings: Sequence[InstalledFittingSI], inner_diameter_m: float, rho_kg_m3: float, mass_flow_kg_s: float, roughness_m: float=0.0, friction_factor: float | None=None, inlet_pressure_pa: float | None=None, is_compressible: bool=False) -> LocalLossesResultSI`
+  - `def installed_fitting_to_dict(item: InstalledFittingSI) -> dict[str, Any]`
+  - `def installed_fitting_from_dict(payload: Mapping[str, Any]) -> InstalledFittingSI`
+
+### `src/coolnet/catalog/models.py`
+Bezstanowe modele katalogowe (materiały, rury, armatura) i migawki projektowe w SI.
+- **Importy wewnętrzne:** `coolnet.core.validation`
+- **Klasy:**
+  - `class CatalogError(ValueError)`
+  - `class ChemicalIncompatibilityError(CatalogError)`
+  - `class CatalogSource(StrEnum)`
+    - `FACTORY = 'factory'`
+    - `USER = 'user'`
+  - `class LossModelType(StrEnum)`
+    - `ZETA = 'zeta'`
+    - `LEQ_OVER_D = 'leq_over_d'`
+    - `LEQ_M = 'leq_m'`
+    - `K_FT = 'k_ft'`
+    - `KV = 'kv'`
+  - `@dataclass(frozen=True, slots=True) class MaterialSpecSI`
+    - `material_id: str`
+    - `name: str`
+    - `standard: str`
+    - `roughness_m: float`
+    - `density_kg_m3: float`
+    - `incompatible_fluids: tuple[str, ...] = ()`
+    - `source: CatalogSource = CatalogSource.FACTORY`
+  - `@dataclass(frozen=True, slots=True) class PipeSpecSI`
+    - `pipe_id: str`
+    - `material_id: str`
+    - `label: str`
+    - `outer_diameter_m: float`
+    - `wall_thickness_m: float`
+    - `max_pressure_pa: float`
+    - `source: CatalogSource = CatalogSource.FACTORY`
+    - `@property def inner_diameter_m(self) -> float`
+    - `@property def cross_section_area_m2(self) -> float`
+    - `@property def unit_volume_m3_per_m(self) -> float`
+  - `@dataclass(frozen=True, slots=True) class FittingSpecSI`
+    - `fitting_id: str`
+    - `name: str`
+    - `category: str`
+    - `model_type: LossModelType`
+    - `parameter_value: float`
+    - `source: CatalogSource = CatalogSource.FACTORY`
+  - `@dataclass(frozen=True, slots=True) class PipeSnapshotSI`
+    - `pipe_id: str`
+    - `material_id: str`
+    - `material_name: str`
+    - `label: str`
+    - `outer_diameter_m: float`
+    - `wall_thickness_m: float`
+    - `inner_diameter_m: float`
+    - `roughness_m: float`
+    - `material_density_kg_m3: float`
+    - `max_pressure_pa: float`
+    - `incompatible_fluids: tuple[str, ...] = ()`
+    - `@property def cross_section_area_m2(self) -> float`
+    - `@property def unit_volume_m3_per_m(self) -> float`
+    - `@property def relative_roughness(self) -> float`
+  - `@dataclass(frozen=True, slots=True) class FittingSnapshotSI`
+    - `fitting_id: str`
+    - `name: str`
+    - `category: str`
+    - `model_type: LossModelType`
+    - `parameter_value: float`
+- **Funkcje:**
+  - `def relative_roughness_si(pipe: PipeSpecSI, material: MaterialSpecSI) -> float`
+  - `def normalize_fluid_token(fluid_name: str) -> str`
+  - `def check_material_compatibility(incompatible_fluids: tuple[str, ...], fluid_name: str, material_name: str='') -> None`
+  - `def check_pipe_pressure_limit(max_pressure_pa: float, operating_pressure_pa: float, pipe_label: str='') -> ValidationIssue | None`
+  - `def create_pipe_snapshot(pipe: PipeSpecSI, material: MaterialSpecSI) -> PipeSnapshotSI`
+  - `def create_fitting_snapshot(fitting: FittingSpecSI) -> FittingSnapshotSI`
+  - `def pipe_snapshot_to_dict(snapshot: PipeSnapshotSI) -> dict[str, Any]`
+  - `def pipe_snapshot_from_dict(payload: Mapping[str, Any]) -> PipeSnapshotSI`
+  - `def fitting_snapshot_to_dict(snapshot: FittingSnapshotSI) -> dict[str, Any]`
+  - `def fitting_snapshot_from_dict(payload: Mapping[str, Any]) -> FittingSnapshotSI`
+
+### `src/coolnet/catalog/repository.py`
+Dwuwarstwowe repozytorium katalogowe (Warstwa 1 fabryczna + Warstwa 2 użytkownika).
+- **Importy wewnętrzne:** `coolnet.catalog.factory_data`, `coolnet.catalog.models`
+- **Stałe:**
+  - `USER_CATALOG_SCHEMA_VERSION: Final[int] = 1`
+- **Klasy:**
+  - `class FactoryRecordProtectedError(CatalogError)`
+  - `class CatalogRepository`
+    - `def __init__(self, *, user_materials: Sequence[MaterialSpecSI]=(), user_pipes: Sequence[PipeSpecSI]=(), user_fittings: Sequence[FittingSpecSI]=()) -> None`
+    - `def list_materials(self, source: CatalogSource | None=None) -> tuple[MaterialSpecSI, ...]`
+    - `def list_pipes(self, *, material_id: str | None=None, source: CatalogSource | None=None) -> tuple[PipeSpecSI, ...]`
+    - `def list_fittings(self, *, category: str | None=None, source: CatalogSource | None=None) -> tuple[FittingSpecSI, ...]`
+    - `def get_material(self, material_id: str) -> MaterialSpecSI`
+    - `def get_pipe(self, pipe_id: str) -> PipeSpecSI`
+    - `def get_fitting(self, fitting_id: str) -> FittingSpecSI`
+    - `def upsert_user_material(self, material: MaterialSpecSI) -> None`
+    - `def delete_material(self, material_id: str) -> None`
+    - `def upsert_user_pipe(self, pipe: PipeSpecSI) -> None`
+    - `def delete_pipe(self, pipe_id: str) -> None`
+    - `def upsert_user_fitting(self, fitting: FittingSpecSI) -> None`
+    - `def delete_fitting(self, fitting_id: str) -> None`
+    - `def clone_pipe_to_user(self, source_pipe_id: str, new_pipe_id: str, *, label: str | None=None, outer_diameter_m: float | None=None, wall_thickness_m: float | None=None, max_pressure_pa: float | None=None) -> PipeSpecSI`
+    - `def clone_fitting_to_user(self, source_fitting_id: str, new_fitting_id: str, *, name: str | None=None, category: str | None=None, model_type: LossModelType | None=None, parameter_value: float | None=None) -> FittingSpecSI`
+    - `def snapshot_pipe(self, pipe_id: str) -> PipeSnapshotSI`
+    - `def snapshot_fitting(self, fitting_id: str) -> FittingSnapshotSI`
+    - `def user_layer_to_dict(self) -> dict[str, Any]`
+    - `@classmethod def from_user_layer_dict(cls, payload: Mapping[str, Any]) -> CatalogRepository`
+    - `def save_user_layer_json(self, path: Path | str) -> None`
+    - `@classmethod def load_user_layer_json(cls, path: Path | str, *, missing_ok: bool=True) -> CatalogRepository`
+
+### `src/coolnet/cli/__init__.py`
+Pakiet interfejsu wiersza poleceń (CLI) CoolNet-Py z leniwym eksportem PEP 562.
+- **Importy wewnętrzne:** `coolnet.cli.main`
+
+### `src/coolnet/cli/__main__.py`
+Punkt wejścia pakietu CLI umożliwiający wywołanie `python -m coolnet.cli`.
+- **Importy wewnętrzne:** `coolnet.cli.main`
+
+### `src/coolnet/cli/main.py`
+- **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.core.hydraulics`, `coolnet.core.pipe_solver`, `coolnet.core.secondary_fluids`, `coolnet.core.thermo`, `coolnet.core.units`, `coolnet.core.validation`
+- **Stałe:**
+  - `EXIT_OK: Final[int] = 0`
+  - `EXIT_DOMAIN_ERROR: Final[int] = 2`
+- **Funkcje:**
+  - `def parse_fitting_token(token: str) -> tuple[str, int]`
+  - `def build_cli_parser() -> argparse.ArgumentParser`
+  - `def run_result_to_display_dict(result: PipeSegmentRunResultSI, *, pipe_id: str, pipe_label: str, inner_diameter_m: float, length_m: float, elevation_change_m: float, p_unit: str='bar(a)', dp_unit: str='kPa', t_unit: str='°C', flow_unit: str='kg/h', p_atm_pa: float=STANDARD_ATMOSPHERE_PA) -> dict[str, Any]`
+  - `def format_run_report(payload: Mapping[str, Any]) -> str`
+  - `def run_cli(argv: Sequence[str] | None=None, *, stdout: TextIO | None=None, stderr: TextIO | None=None) -> int`
+
+### `src/coolnet/gui_sandbox.py`
+- **Importy wewnętrzne:** `coolnet.catalog.factory_data`, `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.cli.main`, `coolnet.core.hydraulics`, `coolnet.core.pipe_solver`, `coolnet.core.secondary_fluids`, `coolnet.core.thermo`, `coolnet.core.units`, `coolnet.core.validation`
+- **Stałe:**
+  - `POPULAR_REFRIGERANTS: Final[tuple[str, ...]] = ('R448A', 'R134a', 'R404A', 'R407C', 'R410A', 'R449A', 'R452A', 'R507A', 'R290', 'R600a', 'R717', 'R744', 'R1234yf', 'R1234ze(E)')`
+- **Klasy:**
+  - `@dataclass(frozen=True, slots=True) class GuiCalculationInput`
+    - `medium_kind: str`
+    - `fluid_name: str = 'R448A'`
+    - `glycol_percent: float = 0.0`
+    - `glycol_conc_basis: str = 'mass'`
+    - `pipe_id: str = ''`
+    - `p_in: float = 3.5`
+    - `p_unit: str = 'bar(a)'`
+    - `p_atm_pa: float = STANDARD_ATMOSPHERE_PA`
+    - `state_mode: str = 'superheat'`
+    - `state_value: float = 8.0`
+    - `length_m: float = 25.0`
+    - `elevation_change_m: float = 0.0`
+    - `flow_mode: str = 'mass'`
+    - `flow_value: float = 160.0`
+    - `flow_unit: str = 'kg/h'`
+    - `power_delta_t_k: float = 5.0`
+    - `direction: str = 'forward'`
+    - `fittings: tuple[tuple[str, int], ...] = ()`
+    - `out_p_unit: str = 'bar(a)'`
+    - `out_dp_unit: str = 'kPa'`
+  - `@dataclass(frozen=True, slots=True) class GuiCalculationOutput`
+    - `ok: bool`
+    - `status_level: str`
+    - `headline: str`
+    - `report_text: str`
+    - `result: PipeSegmentRunResultSI | None = None`
+    - `pipe_snapshot: PipeSnapshotSI | None = None`
+    - `resolved_mass_flow_kg_s: float | None = None`
+    - `resolved_glycol_mass_fraction: float | None = None`
+    - `freeze_temp_c: float | None = None`
+    - `freeze_margin_k: float | None = None`
+    - `pipe_volume_l: float | None = None`
+    - `fluid_charge_kg: float | None = None`
+    - `extra_notes: tuple[str, ...] = ()`
+  - `@dataclass(frozen=True, slots=True) class PipeComparisonRow`
+    - `pipe_id: str`
+    - `label: str`
+    - `inner_diameter_mm: float`
+    - `max_pressure_bar: float`
+    - `ok: bool`
+    - `status_text: str`
+    - `v_max_m_s: float | None`
+    - `delta_p_tot_display: float | None`
+    - `unit_dp_pa_m: float | None`
+    - `regime: str`
+  - `class CoolnetWorkbenchApp`
+    - `def __init__(self, root: tk.Tk) -> None`
+- **Funkcje:**
+  - `def build_demo_presets(repo: CatalogRepository | None=None) -> dict[str, GuiCalculationInput]`
+  - `def calculate_from_form(form: GuiCalculationInput, repo: CatalogRepository | None=None) -> GuiCalculationOutput`
+  - `def verify_roundtrip_forward_backward(form: GuiCalculationInput, repo: CatalogRepository | None=None) -> tuple[bool, str]`
+  - `def compare_material_pipes(form: GuiCalculationInput, material_id: str, repo: CatalogRepository | None=None) -> tuple[PipeComparisonRow, ...]`
+  - `def launch_gui() -> None`
