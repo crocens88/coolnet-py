@@ -1,0 +1,20 @@
+# Srodowisko wirtualne
+.venv/
+venv/
+
+# Pliki tymczasowe i cache Pythona
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+
+# Paczki i metadane builda
+*.egg-info/
+dist/
+build/
+
+# Edytor i system
+.vscode/
+.DS_Store
+Thumbs.db
