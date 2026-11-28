@@ -163,7 +163,9 @@ def evaluate_local_losses_si(
 
     p_in: float | None = None
     if inlet_pressure_pa is not None:
-        p_in = _validate_finite_float(inlet_pressure_pa, "inlet_pressure_pa", strictly_positive=True)
+        p_in = _validate_finite_float(
+            inlet_pressure_pa, "inlet_pressure_pa", strictly_positive=True
+        )
 
     ff: float | None = None
     if friction_factor is not None:
@@ -175,9 +177,7 @@ def evaluate_local_losses_si(
         for item in fittings
     ):
         if ff is None or ff <= 0.0:
-            raise CatalogError(
-                "Active flow with LEQ_OVER_D or LEQ_M requires friction_factor > 0."
-            )
+            raise CatalogError("Active flow with LEQ_OVER_D or LEQ_M requires friction_factor > 0.")
 
     area = (math.pi * d_w * d_w) / 4.0
     dyn_pressure_factor = (m_dot * m_dot) / (2.0 * rho * area * area)
