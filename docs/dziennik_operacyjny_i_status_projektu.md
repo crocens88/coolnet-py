@@ -1,51 +1,61 @@
 # DZIENNIK OPERACYJNY I STATUS PROJEKTU: COOLNET-PY
 
 ## 1. Organizacja pracy i aktywny schemat
-* **Rola prowadząca:** `boss` (wg instrukcji w pliku `boss.md`).
-* **Rola wykonawcza kodu:** `/programista` (w osobnym czacie, maks. 1 plik/zlecenie naraz, 150–250 linii kodu).
+* **Rola prowadząca:** `/boss` (architekt systemu i koordynator).
+* **Rola wykonawcza kodu:** `/programista` (zaktualizowana w Sesji 1 do modelu Trzech Pamięci; maks. 1 moduł + testy naraz, limit 150–250 linii kodu, bramka `ruff` + `pytest`).
 * **Architektura dokumentacji:** Model „Trzech Pamięci + Zeszyty Tematyczne”:
-  1. `plan_ramowy.md` + aktywny `zeszyt_XX_*.md` (czysta logika i fizyka, zero nazw funkcji/klas).
-  2. `mapa_kodu.md` (twarda dokumentacja wyłącznie ukończonego i przetestowanego kodu).
-  3. `status.md` (bieżący stan, rejestr decyzji ADR i następny krok).
+  1. `docs/plan_ramowy.md` + aktywny `docs/zeszyt_XX_*.md` (czysta logika i fizyka, zero nazw funkcji/klas).
+  2. `docs/mapa_kodu.md` (twarda dokumentacja wyłącznie ukończonego i przetestowanego kodu).
+  3. `docs/status.md` (bieżący stan, rejestr decyzji ADR i następny krok).
 
 ---
 
-## 2. Środowisko Użytkownika i stos technologiczny
-* **Edytor:** VS Code (zainstalowany).
-* **System operacyjny:** **DO POTWIERDZENIA na starcie Sesji 1** (Windows / Linux / macOS).
-* **Python (docelowo 3.12+) oraz Git:** **DO WERYFIKACJI na starcie Sesji 1**.
-* **Zamrożony stos bibliotek:** Python 3.12+, `CoolProp`, `networkx`, `pydantic`, `SQLite` + `JSON`, `PySide6` (dopiero od Etapu M4), `pytest`, `ruff`.
+## 2. Środowisko Użytkownika i stos technologiczny (POTWIERDZONE)
+* **System operacyjny:** Windows 11 (terminal PowerShell w VS Code).
+* **Katalog roboczy projektu:** `C:\Projekty\coolnet-py` (lokalne repozytorium Git zainicjowane poza OneDrive).
+* **Środowisko uruchomieniowe:** `.venv` (`.\.venv\Scripts\Activate.ps1`), Python `3.14.7` (64-bit), Git `2.55.0.windows.3`.
+* **Zainstalowane i zweryfikowane biblioteki:** `CoolProp 8.1.0`, `numpy 2.5.5`, `pydantic`, `networkx`, `pytest`, `ruff` (w `CoolProp 8.1.0` do odczytu ciśnienia maksymalnego obowiązuje mały klucz `"pmax"` z fallbackiem, a wyjątki łapane są jako `(ValueError, RuntimeError)` pod `ruff BLE001`).
 
 ---
 
 ## 3. Postęp kamieni milowych (wg `plan_ramowy.md`)
-* `[ ]` **Etap M1:** Fundament, Właściwości Czynnika i Pojedynczy Odcinek w CLI *(PRZYGOTOWANIE DO STARTU)*
+* `[~]` **Etap M1:** Fundament, Właściwości Czynnika i Pojedynczy Odcinek w CLI *(W TRAKCIE REALIZACJI)*
+  * `[x]` Dokumentacja koncepcyjna Etapu M1: zatwierdzone i zapisane wszystkie 4 zeszyty (`zeszyt_01` – `zeszyt_04`).
+  * `[x]` **Zadanie M1.1 (`units.py` + `test_units.py`):** dwukierunkowa konwersja jednostek SI, rozdział $T$ vs $\Delta T$ oraz $p_{\text{abs}}$ / $p_{\text{g}}$ vs $\Delta p$.
+  * `[x]` **Zadanie M1.2 (`validation.py` + `test_validation.py`):** stałe fizyczne i jednoetapowa bramka walidacji wejścia SI.
+  * `[x]` **Zadanie M1.3 (`thermo.py` + `test_thermo.py`):** właściwości czynników chłodniczych (`CoolProp`), poślizg zeotropowy (*glide*), stany nadkrytyczne, ochrona linii nasycenia ($0.02\text{ K}$) i buforowanie pamięciowe (łącznie 54 testy `pytest` na zielono).
+  * `[ ]` **Zadanie M1.4:** woda i wodne roztwory glikoli etylenowego/propylenowego (Zeszyt 02, Moduł 2.4).
+  * `[ ]` **Zadanie M1.5:** tryb tablicowy właściwości offline z interpolacją bez ekstrapolacji (Zeszyt 02, Moduł 2.5).
+  * `[ ]` **Zadania M1.6+:** katalogi rur, materiałów i armatury (Zeszyt 03), silnik hydrauliki odcinka (Zeszyt 04) oraz interfejs CLI odcinka.
 * `[ ]` **Etap M2:** Specyfika Chłodnicza, Diagnostyka Inżynierska i Dwufaza
 * `[ ]` **Etap M3:** Sieci Rozgałęzione, Solver Strefowy i Plik Projektu
 * `[ ]` **Etap M4:** Aplikacja Okienkowa i Interaktywne Płótno Schematu
 * `[ ]` **Etap M5:** Raportowanie, Zestawienia Materiałowe, Kalibracja i Dystrybucja
 
-**Aktywny Zeszyt Tematyczny:** Brak (do utworzenia w pierwszym kroku: `zeszyt_01_jednostki_i_walidacja.md` równolegle ze sprawdzeniem środowiska).
+**Aktywny Zeszyt Tematyczny na start kolejnej sesji:** `docs/zeszyt_02_termodynamika_czynnikow.md` (dokończenie Modułów 2.4 i 2.5, a następnie przejście do `zeszyt_03_katalogi_rur_i_armatury.md`).
 
 ---
 
 ## 4. Rejestr Decyzji Architektonicznych (ADR — nie odwracać bez zgody Użytkownika)
 * **ADR-001 (Separacja logiki od detali kodu):** Plany i Zeszyty Tematyczne nie zawierają żadnych nazw funkcji, klas ani struktur kodu. Decyzje o nazewnictwie w kodzie zapadają tuż przed zleceniem dla Programisty i trafiają do `mapa_kodu.md` po przejściu testów.
 * **ADR-002 (Ochrona kontekstu przez Zeszyty Tematyczne):** Szczegółowe rozbicie koncepcyjne realizowane jest w 8 osobnych Zeszytach Tematycznych (`Z01`–`Z08`). Do bieżącej rozmowy załączany jest tylko aktualnie realizowany zeszyt.
-* **ADR-003 (Korekta zakresu Etapu M1):** Odczyt podstawowych właściwości termodynamicznych czynników chłodniczych oraz katalog rur i armatury wchodzą już do Etapu M1, tak aby kalkulator pojedynczego odcinka w konsoli liczył realne czynniki i rury bez ręcznego przepisywania lepkości i gęstości z tablic.
-* **ADR-004 (Niezależne strefy ciśnienia przed pełnym obiegiem):** Silnik sieciowy liczy niezależne strefy rurociągowe (ssawna, tłoczna, cieczowa, skropliny) przy zadanych warunkach brzegowych. Nie mieszamy w podstawowym solverze sieciowym równoważenia zamkniętego obiegu termodynamicznego ze sprężarką i skraplaczem.
-* **ADR-005 (Samowystarczalność projektu i dwuwarstwowy katalog):** Baza fabryczna rur/armatury jest oddzielona od elementów użytkownika, a każdy projekt kopiuje pełne parametry fizyczne użytych elementów do własnego pliku.
+* **ADR-003 (Korekta zakresu Etapu M1):** Odczyt właściwości czynników oraz katalog rur i armatury wchodzą już do Etapu M1, tak aby kalkulator pojedynczego odcinka w CLI liczył realne czynniki i rury.
+* **ADR-004 (Niezależne strefy ciśnienia przed pełnym obiegiem):** Silnik sieciowy liczy niezależne strefy rurociągowe (ssawna, tłoczna, cieczowa, skropliny) przy zadanych warunkach brzegowych.
+* **ADR-005 (Samowystarczalność projektu i dwuwarstwowy katalog):** Baza fabryczna rur/armatury jest oddzielona od elementów użytkownika, a każdy projekt kopiuje pełne parametry fizyczne użytych elementów (*snapshot*) do własnego pliku.
+* **ADR-006 (Jednostki metryczne w wersji bazowej):** Przelicznik jednostek obsługuje na start wyłącznie układ SI oraz metryczne jednostki warsztatowe (`bar(a)`, `bar(g)`, `°C`, `mm`, `kg/h`, `m3/h`, `kW` itd., z domyślnym $p_{\text{atm}} = 101\,325\text{ Pa}$). Calowe rury chłodnicze miedziane posiadają w katalogu handlową etykietę calową, lecz wewnętrznie operują na wymiarach w metrach.
+* **ADR-007 (Woda i glikole włączone do M1, bez solanek):** Zakres płynów w Etapie M1 obejmuje czynniki chłodnicze (jednorodne, mieszaniny, transkrytyczny $\text{CO}_2$) oraz wodę i wodne roztwory glikolu etylenowego i propylenowego. Solanki solne odłożono poza wersję bazową.
+* **ADR-008 (Izolacja katalogu projektu od chmury OneDrive):** Repozytorium i `.venv` utrzymywane są w `C:\Projekty\coolnet-py`, aby uniknąć blokad plików podczas testów i operacji Git na Windows 11.
 
 ---
 
-## 5. NASTĘPNY KROK (Instrukcja startowa dla roli `boss` w kolejnej wiadomości)
-Po wywołaniu roli `boss`:
-1. Potwierdź krótko objęcie obowiązków na bazie nowej struktury dokumentów.
-2. Zapytaj Użytkownika o **system operacyjny** (Windows / Linux / macOS) oraz czy ma już zainstalowany Python i Git (aby dopasować komendy terminala do przygotowania środowiska).
-3. Zaproponuj decyzję organizacyjną na start Etapu M1: czy najpierw wspólnie rozpisujemy na drobny mak **Zeszyt 01 (`zeszyt_01_jednostki_i_walidacja.md`)**, a w międzyczasie stawiamy wirtualne środowisko Pythona w VS Code, czy wolisz najpierw rozpisać koncepcyjnie komplet czterech zeszytów Etapu M1 (`Z01`–`Z04`), zanim napiszemy pierwszą linijkę kodu.
+## 5. NASTĘPNY KROK (Instrukcja startowa dla roli `boss` w Sesji 2)
+Po wywołaniu roli `/boss` z załączonymi plikami (`plan_ramowy.md`, `mapa_kodu.md`, `status.md` oraz `zeszyt_02_termodynamika_czynnikow.md`):
+1. Potwierdź w 2–3 zdaniach przejęcie stanu projektu po ukończeniu Zadania M1.3 (54 testy na zielono).
+2. Od razu wystaw samowystarczalne **`ZLECENIE DLA PROGRAMISTY` — Zadanie M1.4: Woda i wodne roztwory glikoli (`src/coolnet/core/secondary_fluids.py` + `tests/test_secondary_fluids.py`)** realizujące **Moduł 2.4** z `zeszyt_02_termodynamika_czynnikow.md` (woda czysta oraz roztwory wodne glikolu etylenowego `MEG` i propylenowego `MPG` w zakresie ułamka masowego $(0, 0.60]$, kontrola $T_{\text{freeze}}$ z błędem twardym przy zamarzaniu i ostrzeżeniem dla zapasu $< 5\text{ K}$, kontrola wrzenia przy zadanym $p$ oraz przelicznik mocy cieplnej na strumień masy $\dot{m} = \dot{Q} / (c_p \cdot \Delta T)$).
+3. W kolejnym kroku po M1.4 zaplanuj **Zadanie M1.5** zamykające Zeszyt 02 (Moduł 2.5 — tryb tablicowy właściwości offline).
 
 ---
 
 ## 6. Historia sesji
-* **Sesja 0:** Wybór stosu technologicznego i wstępny szkic projektu.
-* **Sesja 0.5 (Reorganizacja architektury pracy):** Przejście na model „Trzech Pamięci + Zeszyty Tematyczne” (1+2), utworzenie roli `boss.md`, oczyszczonego `plan_ramowy.md` (z poprawką M1/M2 i stref ciśnienia), pustego rejestru `mapa_kodu.md` oraz nowego `status.md` z sekcją ADR.
+* **Sesja 0 – 0.5:** Wybór stosu technologicznego i wdrożenie architektury „Trzech Pamięci + Zeszyty Tematyczne”.
+* **Sesja 1:** Weryfikacja środowiska Windows 11 + Python 3.14.7 + `CoolProp 8.1.0`, przeniesienie projektu do `C:\Projekty\coolnet-py`, opracowanie i zatwierdzenie kompletu Zeszytów 01–04 dla Etapu M1, przeprogramowanie roli `/programista` oraz pełne wdrożenie i przetestowanie Zadań M1.1 (`units.py`), M1.2 (`validation.py`) i M1.3 (`thermo.py`).
