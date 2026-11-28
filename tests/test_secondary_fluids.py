@@ -46,7 +46,9 @@ class TestResolveSecondaryFluidType:
             ("glikol_propylenowy", SecondaryFluidType.PROPYLENE_GLYCOL),
         ],
     )
-    def test_valid_aliases(self, raw: SecondaryFluidType | str, expected: SecondaryFluidType) -> None:
+    def test_valid_aliases(
+        self, raw: SecondaryFluidType | str, expected: SecondaryFluidType
+    ) -> None:
         assert resolve_secondary_fluid_type(raw) is expected
 
     @pytest.mark.parametrize("invalid", ["", "brine", "CaCl2", "R410A", "123"])

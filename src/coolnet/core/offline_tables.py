@@ -88,7 +88,11 @@ def _check_axis(axis: tuple[float, ...], name: str, *, require_positive: bool = 
 
 
 def _check_vec_1d(
-    vec: tuple[float, ...], expected_len: int, name: str, *, min_val: float | None = None,
+    vec: tuple[float, ...],
+    expected_len: int,
+    name: str,
+    *,
+    min_val: float | None = None,
     strict_min: bool = False,
 ) -> None:
     if len(vec) != expected_len:
@@ -121,8 +125,11 @@ def _check_grid_2d(
             raise OfflineTableError(f"{label}.{field_name}: niezgodna liczba wierszy ciśnień.")
         for i, row in enumerate(matrix):
             _check_vec_1d(
-                row, n_dt, f"{label}.{field_name}[{i}]",
-                min_val=0.0 if strict_pos else None, strict_min=strict_pos,
+                row,
+                n_dt,
+                f"{label}.{field_name}[{i}]",
+                min_val=0.0 if strict_pos else None,
+                strict_min=strict_pos,
             )
 
 
@@ -158,7 +165,9 @@ def _clamp_axis(value: float, axis: tuple[float, ...], name: str) -> float:
     tol_min = REL_TOLERANCE * max(1.0, abs(x_min))
     tol_max = REL_TOLERANCE * max(1.0, abs(x_max))
     if x < x_min - tol_min or x > x_max + tol_max:
-        raise OfflineTableError(f"{name}={x} poza zakresem tablicy [{x_min}, {x_max}] (zakaz ekstrapolacji).")
+        raise OfflineTableError(
+            f"{name}={x} poza zakresem tablicy [{x_min}, {x_max}] (zakaz ekstrapolacji)."
+        )
     return min(max(x, x_min), x_max)
 
 
@@ -199,8 +208,11 @@ def _pchip_eval(xs: tuple[float, ...], ys: tuple[float, ...], x: float) -> float
 
 
 def _bilinear_eval(
-    xs: tuple[float, ...], ys: tuple[float, ...], q: tuple[tuple[float, ...], ...],
-    x: float, y: float,
+    xs: tuple[float, ...],
+    ys: tuple[float, ...],
+    q: tuple[tuple[float, ...], ...],
+    x: float,
+    y: float,
 ) -> float:
     i = min(max(bisect_right(xs, x) - 1, 0), len(xs) - 2)
     j = min(max(bisect_right(ys, y) - 1, 0), len(ys) - 2)
@@ -361,9 +373,7 @@ def offline_state_from_pt_si(
             return offline_state_from_p_subcooling_si(
                 table, sat.p_sat_pa, max(0.0, sat.t_bubble_k - t_val)
             )
-        return offline_state_from_p_superheat_si(
-            table, sat.p_sat_pa, max(0.0, t_val - sat.t_dew_k)
-        )
+        return offline_state_from_p_superheat_si(table, sat.p_sat_pa, max(0.0, t_val - sat.t_dew_k))
     if sat.t_bubble_k < t_val < sat.t_dew_k:
         x = (t_val - sat.t_bubble_k) / sat.glide_k
         rho = 1.0 / ((1.0 - x) / sat.rho_liq_kg_m3 + x / sat.rho_vap_kg_m3)

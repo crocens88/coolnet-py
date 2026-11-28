@@ -28,7 +28,11 @@ C:\Projekty\coolnet-py\
 │       │   ├── secondary_fluids.py
 │       │   └── offline_tables.py
 │       ├── catalog/
-│       │   └── __init__.py
+│       │   ├── __init__.py
+│       │   ├── models.py
+│       │   ├── losses.py
+│       │   ├── factory_data.py
+│       │   └── repository.py
 │       └── cli/
 │           └── __init__.py
 └── tests/
@@ -36,7 +40,11 @@ C:\Projekty\coolnet-py\
     ├── test_validation.py
     ├── test_thermo.py
     ├── test_secondary_fluids.py
-    └── test_offline_tables.py
+    ├── test_offline_tables.py
+    ├── test_catalog_models.py
+    ├── test_catalog_losses.py
+    ├── test_catalog_factory_data.py
+    └── test_catalog_repository.py
 ```
 
 ---
@@ -167,3 +175,100 @@ Bezstanowy moduł stabelaryzowanych kart właściwości czynników w jednostkach
   * `offline_state_from_pt_si(table: OfflineFluidTableSI, p_abs_pa: float, t_k: float, expected_phase: ExpectedPhase | None = None) -> FluidStateSI`
   * `offline_table_to_dict(table: OfflineFluidTableSI) -> dict[str, Any]`
   * `offline_table_from_dict(payload: Mapping[str, Any]) -> OfflineFluidTableSI`
+
+### `src/coolnet/catalog/models.py`
+Niemutowalne struktury danych katalogowych SI (materiały, rury, armatura), geometria przekroju kołowego, kontrola kompatybilności chemicznej i ciśnienia maksymalnego oraz samowystarczalne migawki projektowe (*snapshot*) z serializacją (Zeszyt 03, Moduły 3.1–3.2).
+
+* **Zależności wewnętrzne:** `REL_TOLERANCE`, `ValidationIssue`, `ValidationSeverity` z `coolnet.core.validation`.
+* **Wyjątki i typy wyliczeniowe:**
+  * `class CatalogError(ValueError)`
+  * `class ChemicalIncompatibilityError(CatalogError)`
+  * `class CatalogSource(StrEnum)`: `FACTORY = "factory"`, `USER = "user"`
+  * `class LossModelType(StrEnum)`: `ZETA = "zeta"`, `LEQ_OVER_D = "leq_over_d"`, `LEQ_M = "leq_m"`, `K_FT = "k_ft"`, `KV = "kv"`
+* **Struktury danych SI (`@dataclass(frozen=True, slots=True)`):**
+  * `MaterialSpecSI(material_id: str, name: str, standard: str, roughness_m: float, density_kg_m3: float, incompatible_fluids: tuple[str, ...] = (), source: CatalogSource = CatalogSource.FACTORY)`
+  * `PipeSpecSI(pipe_id: str, material_id: str, label: str, outer_diameter_m: float, wall_thickness_m: float, max_pressure_pa: float, source: CatalogSource = CatalogSource.FACTORY)` + `@property`: `inner_diameter_m`, `cross_section_area_m2`, `unit_volume_m3_per_m`
+  * `FittingSpecSI(fitting_id: str, name: str, category: str, model_type: LossModelType, parameter_value: float, source: CatalogSource = CatalogSource.FACTORY)`
+  * `PipeSnapshotSI(pipe_id: str, material_id: str, material_name: str, label: str, outer_diameter_m: float, wall_thickness_m: float, inner_diameter_m: float, roughness_m: float, material_density_kg_m3: float, max_pressure_pa: float, incompatible_fluids: tuple[str, ...] = ())` + `@property`: `cross_section_area_m2`, `unit_volume_m3_per_m`, `relative_roughness`
+  * `FittingSnapshotSI(fitting_id: str, name: str, category: str, model_type: LossModelType, parameter_value: float)`
+* **Funkcje publiczne:**
+  * `relative_roughness_si(pipe: PipeSpecSI, material: MaterialSpecSI) -> float`
+  * `normalize_fluid_token(fluid_name: str) -> str`
+  * `check_material_compatibility(incompatible_fluids: tuple[str, ...], fluid_name: str, material_name: str = "") -> None`
+  * `check_pipe_pressure_limit(max_pressure_pa: float, operating_pressure_pa: float, pipe_label: str = "") -> ValidationIssue | None`
+  * `create_pipe_snapshot(pipe: PipeSpecSI, material: MaterialSpecSI) -> PipeSnapshotSI`
+  * `create_fitting_snapshot(fitting: FittingSpecSI) -> FittingSnapshotSI`
+  * `pipe_snapshot_to_dict(snapshot: PipeSnapshotSI) -> dict[str, Any]`
+  * `pipe_snapshot_from_dict(payload: Mapping[str, Any]) -> PipeSnapshotSI`
+  * `fitting_snapshot_to_dict(snapshot: FittingSnapshotSI) -> dict[str, Any]`
+  * `fitting_snapshot_from_dict(payload: Mapping[str, Any]) -> FittingSnapshotSI`
+
+### `src/coolnet/catalog/losses.py`
+Bezstanowy moduł obliczeń oporów miejscowych kształtek i armatury w jednostkach SI (`ZETA`, `LEQ_OVER_D`, `LEQ_M`, `K_FT` wg Crane TP-410, `KV` wg PN-EN 60534-2-1) z ochroną rury idealnie gładkiej, obsługą spoczynku, ostrzeżeniem o ściśliwości gazu w zaworze `K_v` oraz serializacją pozycji armatury (Zeszyt 03, Moduł 3.3).
+
+* **Zależności wewnętrzne:** `CatalogError`, `FittingSnapshotSI`, `FittingSpecSI`, `LossModelType`, `fitting_snapshot_from_dict`, `fitting_snapshot_to_dict` z `coolnet.catalog.models`; `MASS_FLOW_ZERO_THRESHOLD_KG_S`, `ValidationIssue`, `ValidationSeverity` z `coolnet.core.validation`.
+* **Stałe publiczne (`Final[float]`):**
+  * `CRANE_MIN_ROUGHNESS_M = 1e-7`
+  * `KV_DELTA_P_FACTOR_SI = 1.296e9`
+  * `KV_ZETA_FACTOR_SI = 2.592e9`
+  * `KV_COMPRESSIBILITY_WARN_RATIO = 0.10`
+* **Struktury danych SI (`@dataclass(frozen=True, slots=True)`):**
+  * `InstalledFittingSI(fitting: FittingSnapshotSI, count: int = 1)`
+  * `FittingLossItemResultSI(fitting_id: str, name: str, model_type: LossModelType, count: int, zeta_unit: float, zeta_total: float, delta_p_unit_pa: float, delta_p_total_pa: float)`
+  * `LocalLossesResultSI(items: tuple[FittingLossItemResultSI, ...], zeta_sum: float, delta_p_miejsc_pa: float, warnings: tuple[ValidationIssue, ...] = ())`
+* **Funkcje publiczne:**
+  * `crane_turbulent_friction_factor(inner_diameter_m: float, roughness_m: float) -> float`
+  * `effective_zeta_si(fitting: FittingSnapshotSI | FittingSpecSI, inner_diameter_m: float, roughness_m: float = 0.0, friction_factor: float | None = None) -> float`
+  * `evaluate_local_losses_si(fittings: Sequence[InstalledFittingSI], inner_diameter_m: float, rho_kg_m3: float, mass_flow_kg_s: float, roughness_m: float = 0.0, friction_factor: float | None = None, inlet_pressure_pa: float | None = None, is_compressible: bool = False) -> LocalLossesResultSI`
+  * `installed_fitting_to_dict(item: InstalledFittingSI) -> dict[str, Any]`
+  * `installed_fitting_from_dict(payload: Mapping[str, Any]) -> InstalledFittingSI`
+
+### `src/coolnet/catalog/factory_data.py`
+Niemodyfikowalna baza fabryczna (Warstwa 1 katalogu) dostarczająca w jednostkach SI normowe materiały rurociągowe (6 materiałów), typoszeregi rur metrycznych, calowych chłodniczych i wysokociśnieniowych K65 (66 rur) oraz armaturę miejscową (17 elementów) z indeksowaniem O(1) (Zeszyt 03, Moduły 3.1–3.3).
+
+* **Zależności wewnętrzne:** `CatalogError`, `CatalogSource`, `FittingSpecSI`, `LossModelType`, `MaterialSpecSI`, `PipeSpecSI` z `coolnet.catalog.models`.
+* **Stałe publiczne (`Final[str]`):**
+  * `MAT_CU_DHP = "cu_dhp"`
+  * `MAT_CUFE2P_K65 = "cufe2p_k65"`
+  * `MAT_STEEL_CARBON = "steel_carbon"`
+  * `MAT_STEEL_STAINLESS = "steel_stainless"`
+  * `MAT_PPR = "ppr"`
+  * `MAT_PE100 = "pe100"`
+* **Funkcje publiczne:**
+  * `get_factory_materials() -> tuple[MaterialSpecSI, ...]`
+  * `get_factory_pipes() -> tuple[PipeSpecSI, ...]`
+  * `get_factory_fittings() -> tuple[FittingSpecSI, ...]`
+  * `get_factory_material(material_id: str) -> MaterialSpecSI`
+  * `get_factory_pipe(pipe_id: str) -> PipeSpecSI`
+  * `get_factory_fitting(fitting_id: str) -> FittingSpecSI`
+  * `get_factory_pipes_by_material(material_id: str) -> tuple[PipeSpecSI, ...]`
+
+### `src/coolnet/catalog/repository.py`
+Dwuwarstwowe repozytorium katalogowe łączące niemodyfikowalną bazę fabryczną (Warstwa 1) z edytowalną bazą użytkownika zapisywaną osobno w JSON (Warstwa 2), wraz z ochroną rekordów fabrycznych, klonowaniem i generowaniem migawek projektowych (Zeszyt 03, Moduł 3.1).
+
+* **Zależności wewnętrzne:** `get_factory_fittings`, `get_factory_materials`, `get_factory_pipes` z `coolnet.catalog.factory_data`; `CatalogError`, `CatalogSource`, `FittingSnapshotSI`, `FittingSpecSI`, `LossModelType`, `MaterialSpecSI`, `PipeSnapshotSI`, `PipeSpecSI`, `create_fitting_snapshot`, `create_pipe_snapshot` z `coolnet.catalog.models`.
+* **Stała i wyjątek:**
+  * `USER_CATALOG_SCHEMA_VERSION: Final[int] = 1`
+  * `class FactoryRecordProtectedError(CatalogError)`
+* **Klasa publiczna `CatalogRepository`:**
+  * `__init__(self, *, user_materials: Sequence[MaterialSpecSI] = (), user_pipes: Sequence[PipeSpecSI] = (), user_fittings: Sequence[FittingSpecSI] = ()) -> None`
+  * `list_materials(self, source: CatalogSource | None = None) -> tuple[MaterialSpecSI, ...]`
+  * `list_pipes(self, *, material_id: str | None = None, source: CatalogSource | None = None) -> tuple[PipeSpecSI, ...]`
+  * `list_fittings(self, *, category: str | None = None, source: CatalogSource | None = None) -> tuple[FittingSpecSI, ...]`
+  * `get_material(self, material_id: str) -> MaterialSpecSI`
+  * `get_pipe(self, pipe_id: str) -> PipeSpecSI`
+  * `get_fitting(self, fitting_id: str) -> FittingSpecSI`
+  * `upsert_user_material(self, material: MaterialSpecSI) -> None`
+  * `delete_material(self, material_id: str) -> None`
+  * `upsert_user_pipe(self, pipe: PipeSpecSI) -> None`
+  * `delete_pipe(self, pipe_id: str) -> None`
+  * `upsert_user_fitting(self, fitting: FittingSpecSI) -> None`
+  * `delete_fitting(self, fitting_id: str) -> None`
+  * `clone_pipe_to_user(self, source_pipe_id: str, new_pipe_id: str, *, label: str | None = None, outer_diameter_m: float | None = None, wall_thickness_m: float | None = None, max_pressure_pa: float | None = None) -> PipeSpecSI`
+  * `clone_fitting_to_user(self, source_fitting_id: str, new_fitting_id: str, *, name: str | None = None, category: str | None = None, model_type: LossModelType | None = None, parameter_value: float | None = None) -> FittingSpecSI`
+  * `snapshot_pipe(self, pipe_id: str) -> PipeSnapshotSI`
+  * `snapshot_fitting(self, fitting_id: str) -> FittingSnapshotSI`
+  * `user_layer_to_dict(self) -> dict[str, Any]`
+  * `@classmethod from_user_layer_dict(cls, payload: Mapping[str, Any]) -> CatalogRepository`
+  * `save_user_layer_json(self, path: Path | str) -> None`
+  * `@classmethod load_user_layer_json(cls, path: Path | str, *, missing_ok: bool = True) -> CatalogRepository`
