@@ -187,27 +187,35 @@ def resolve_fluid(fluid_name: str) -> FluidMetadata:
             else replace(cached, input_name=fluid_name)
         )
 
-    molar_mass = _props("M", canonical)
-    t_crit = _props("Tcrit", canonical)
-    p_crit = _props("Pcrit", canonical)
-    t_min = _props("Tmin", canonical)
-    t_max = _props("Tmax", canonical)
-    p_max = _safe_props("pmax", canonical) or P_ABS_MAX_PA
+    resolved_name = canonical
+    try:
+        molar_mass = _props("M", resolved_name)
+    except ThermoError:
+        if resolved_name.lower().endswith(".mix"):
+            raise
+        resolved_name = f"{resolved_name}.mix"
+        molar_mass = _props("M", resolved_name)
+
+    t_crit = _props("Tcrit", resolved_name)
+    p_crit = _props("Pcrit", resolved_name)
+    t_min = _props("Tmin", resolved_name)
+    t_max = _props("Tmax", resolved_name)
+    p_max = _safe_props("pmax", resolved_name) or P_ABS_MAX_PA
 
     p_test = min(101_325.0, 0.5 * p_crit)
-    p_triple = _safe_props("ptriple", canonical)
+    p_triple = _safe_props("ptriple", resolved_name)
     if p_triple is not None and p_test <= p_triple:
         p_test = min(0.5 * p_crit, p_triple * 1.1)
 
-    t_bubble = _props("T", "P", p_test, "Q", 0.0, canonical)
-    t_dew = _props("T", "P", p_test, "Q", 1.0, canonical)
+    t_bubble = _props("T", "P", p_test, "Q", 0.0, resolved_name)
+    t_dew = _props("T", "P", p_test, "Q", 1.0, resolved_name)
     glide_test = max(0.0, t_dew - t_bubble)
-    mu_liq = _safe_props("V", "P", p_test, "Q", 0.0, canonical)
-    mu_vap = _safe_props("V", "P", p_test, "Q", 1.0, canonical)
+    mu_liq = _safe_props("V", "P", p_test, "Q", 0.0, resolved_name)
+    mu_vap = _safe_props("V", "P", p_test, "Q", 1.0, resolved_name)
 
     meta = FluidMetadata(
         input_name=fluid_name,
-        canonical_name=canonical,
+        canonical_name=resolved_name,
         molar_mass_kg_mol=molar_mass,
         t_crit_k=t_crit,
         p_crit_pa=p_crit,
@@ -219,6 +227,7 @@ def resolve_fluid(fluid_name: str) -> FluidMetadata:
         has_viscosity=(mu_liq is not None and mu_vap is not None),
     )
     _META_CACHE[canonical] = meta
+    _META_CACHE[resolved_name] = meta
     return meta
 
 

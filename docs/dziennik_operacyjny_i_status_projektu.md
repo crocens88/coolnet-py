@@ -2,11 +2,12 @@
 
 ## 1. Organizacja pracy i aktywny schemat
 * **Rola prowadząca:** `/boss` (architekt systemu i koordynator).
-* **Rola wykonawcza kodu:** `/programista` (model Trzech Pamięci; maks. 1 moduł + testy naraz, limit 150–250 linii kodu, bramka `ruff` + `pytest`, komendy PowerShell tworzące katalogi/pliki i otwierające je w VS Code).
+* **Rola wykonawcza kodu:** `/programista` (model Trzech Pamięci; maks. 1 nowy moduł + testy naraz, limit 150–250 linii kodu, bramka `ruff` + `pytest`, komendy PowerShell tworzące katalogi/pliki i otwierające je w VS Code).
+* **Rola weryfikacyjno-poprawkowa (QA):** `/tester` (zbiorcze sesje testowo-poprawkowe, naprawa usterek w istniejących plikach, testy integracyjne i odbiór kamieni milowych).
 * **Architektura dokumentacji:** Model „Trzech Pamięci + Zeszyty Tematyczne”:
   1. `docs/plan_ramowy.md` + aktywny `docs/zeszyt_XX_*.md` (czysta logika i fizyka, zero nazw funkcji/klas).
-  2. `docs/mapa_kodu.md` (twarda dokumentacja wyłącznie ukończonego i przetestowanego kodu).
-  3. `docs/status.md` (bieżący stan, rejestr decyzji ADR i następny krok).
+  2. `docs/mapa_kodu.md` (twarda dokumentacja wyłącznie ukończonego kodu).
+  3. `docs/status.md` (bieżący stan, rejestr decyzji ADR, lista zaległych poprawek i następny krok).
 
 ---
 
@@ -14,54 +15,61 @@
 * **System operacyjny:** Windows 11 (terminal PowerShell w VS Code).
 * **Katalog roboczy projektu:** `C:\Projekty\coolnet-py` (lokalne repozytorium Git zsynchronizowane z GitHub `origin/main`, poza OneDrive).
 * **Środowisko uruchomieniowe:** `.venv` (`.\.venv\Scripts\Activate.ps1`), Python `3.14.7` (64-bit), Git `2.55.0.windows.3`.
-* **Zainstalowane i zweryfikowane biblioteki:** `CoolProp 8.1.0`, `numpy 2.5.5`, `pydantic`, `networkx`, `pytest`, `ruff` (w `CoolProp 8.1.0` do odczytu ciśnienia maksymalnego obowiązuje mały klucz `"pmax"` z fallbackiem, a wyjątki łapane są konkretnymi typami pod `ruff BLE001`).
+* **Zainstalowane i zweryfikowane biblioteki:** `coolnet-0.1.0` (editable `pip install -e .`), `CoolProp 8.1.0`, `numpy 2.5.5`, `pydantic`, `networkx`, `pytest`, `ruff`.
 
 ---
 
 ## 3. Postęp kamieni milowych (wg `plan_ramowy.md`)
-* `[~]` **Etap M1:** Fundament, Właściwości Czynnika i Pojedynczy Odcinek w CLI *(W TRAKCIE REALIZACJI)*
-  * `[x]` Dokumentacja koncepcyjna Etapu M1: zatwierdzone i zapisane wszystkie 4 zeszyty (`zeszyt_01` – `zeszyt_04`).
-  * `[x]` **Zadanie M1.1 (`core/units.py` + `test_units.py`):** dwukierunkowa konwersja jednostek SI, rozdział $T$ vs $\Delta T$ oraz $p_{\text{abs}}$ / $p_{\text{g}}$ vs $\Delta p$ *(Zeszyt 01)*.
-  * `[x]` **Zadanie M1.2 (`core/validation.py` + `test_validation.py`):** stałe fizyczne i jednoetapowa bramka walidacji wejścia SI *(Zeszyt 01 ukończony)*.
-  * `[x]` **Zadanie M1.3 (`core/thermo.py` + `test_thermo.py`):** właściwości czynników chłodniczych (`CoolProp`), poślizg zeotropowy (*glide*), stany nadkrytyczne, ochrona linii nasycenia ($0.02\text{ K}$) i buforowanie pamięciowe *(Zeszyt 02)*.
-  * `[x]` **Zadanie M1.4 (`core/secondary_fluids.py` + `test_secondary_fluids.py`):** woda czysta i wodne roztwory glikoli `MEG`/`MPG` ($w_g \in (0, 0.60]$), kontrola zamarzania i wrzenia (prawo Raoulta), konwersja $\phi_g \to w_g$, bilans mocy na strumień masy i bufor sesji *(Zeszyt 02)*.
-  * `[x]` **Zadanie M1.5 (`core/offline_tables.py` + `test_offline_tables.py`):** tryb tablicowy właściwości offline (PCHIP 1D, dwuliniowa interpolacja 2D, zakaz ekstrapolacji, serializacja pod *snapshot* — **Zeszyt 02 ukończony**).
-  * `[x]` **Zadanie M1.6 (`catalog/models.py` + `test_catalog_models.py`):** struktury SI materiałów, rur i armatury, geometria przekroju, blokada niekompatybilności chemicznej (miedź + `R717`), kontrola $p_{\text{max}}$ i migawki projektowe *(Zeszyt 03)*.
-  * `[x]` **Zadanie M1.7 (`catalog/losses.py` + `test_catalog_losses.py`):** modele oporów miejscowych $\zeta$, $L_{\text{eq}}/d_w$, $L_{\text{eq}}$, $K_{f_T}$ (Crane TP-410) oraz $K_v$ (PN-EN 60534-2-1) z ostrzeżeniem ściśliwości *(Zeszyt 03)*.
-  * `[x]` **Zadanie M1.8 (`catalog/factory_data.py` + `test_catalog_factory_data.py`):** niemodyfikowalna baza fabryczna Warstwy 1 — 6 materiałów, 66 rur w SI (miedź calowa i metryczna, K65 PN80/120/130, stale, PP-R, PE100) i 17 elementów armatury *(Zeszyt 03)*.
-  * `[x]` **Zadanie M1.9 (`catalog/repository.py` + `test_catalog_repository.py`):** dwuwarstwowe repozytorium `CatalogRepository` z ochroną rekordów fabrycznych, klonowaniem, migawkami i zapisem Warstwy 2 w JSON (`ruff check .` i 184 testy `pytest` na zielono — **Zeszyt 03 ukończony**).
-  * `[ ]` **Zadania M1.10+ (`core` + `cli`):** silnik hydrauliki pojedynczego odcinka jednofazowego *(Zeszyt 04)* oraz prosty interfejs CLI pojedynczego odcinka *(domknięcie Etapu M1)*.
-* `[ ]` **Etap M2:** Specyfika Chłodnicza, Diagnostyka Inżynierska i Dwufaza
+* `[x]` **Etap M1:** Fundament, Właściwości Czynnika i Pojedynczy Odcinek w CLI *(W PEŁNI UKOŃCZONY I ODEBRANY W QA — `ruff check .` czyste, 227/227 testów `pytest` na zielono, 4/4 próby ruchowe CLI zaliczone)*
+  * `[x]` Dokumentacja koncepcyjna Etapu M1: `zeszyt_01` – `zeszyt_04`.
+  * `[x]` **Zadania M1.1 – M1.2 (`units.py`, `validation.py`):** konwersja jednostek SI i bramka walidacji *(Zeszyt 01 ukończony)*.
+  * `[x]` **Zadania M1.3 – M1.5 (`thermo.py`, `secondary_fluids.py`, `offline_tables.py`):** czynniki chłodnicze (w tym fallback `.mix` dla `R448A`/`R449A`/`R452A` w CoolProp 8.1.0), woda/glikole `MEG`/`MPG` i karty tablicowe PCHIP *(Zeszyt 02 ukończony)*.
+  * `[x]` **Zadania M1.6 – M1.9 (`catalog/models.py`, `losses.py`, `factory_data.py`, `repository.py`):** dwuwarstwowy katalog 6 materiałów, 66 rur, 17 kształtek/zaworów i migawki *snapshot* *(Zeszyt 03 ukończony)*.
+  * `[x]` **Zadanie M1.10 (`core/hydraulics.py` + `test_hydraulics.py`):** kinematyka, $\text{Re}$, ciągłe $C^1$ tarcie $\lambda$, zwężki/rozszerzenia Crane TP-410 i hydrostatyka odcinka elementarnego.
+  * `[x]` **Zadanie M1.11 (`core/pipe_solver.py` + `test_pipe_solver.py`):** pełny solver odcinka jednofazowego z dyskretyzacją gazu ($N \in [5, 100]$), przyspieszeniem $\Delta p_{\text{acc}}$, trybem wstecznym (metoda siecznych do $0.1\text{ Pa}$), detekcją *flash gasu* i zdławienia $\text{Ma} > 0.8$ *(Zeszyt 04 ukończony)*.
+  * `[x]` **Zadanie M1.12 (`cli/__init__.py`, `cli/main.py` + `test_cli.py`) oraz odbiór QA (`tests/test_m1_acceptance.py`):** interfejs CLI (`pipes`, `fittings`, `calc`), 5 testów jednostkowych CLI + 11 testów odbiorczych End-to-End (Scenariusze A–F).
+* `[~]` **Etap M2:** Specyfika Chłodnicza, Diagnostyka Inżynierska i Dwufaza *(W TRAKCIE REALIZACJI)*
+  * `[x]` Dokumentacja koncepcyjna Etapu M2: `docs/zeszyt_05_kryteria_chlodnicze_i_dwufaza.md`.
+  * `[ ]` **Zadanie M2.1 (`core/cycle_balance.py` + `test_cycle_balance.py`):** bilans mocy chłodniczej parownika i wyznaczanie strumienia masy czynnika w obiegu podkrytycznym i transkrytycznym.
+  * `[ ]` **Zadanie M2.2 (`core/refrigeration_diag.py` + `test_refrigeration_diag.py`):** dokładne $\Delta T_{\text{sat}}$, zapas dochłodzenia, prędkości porywania oleju w poziomach i pionach oraz limity prędkości maksymalnej.
+  * `[ ]` **Zadanie M2.3 (`core/pipe_sizing.py` + `test_pipe_sizing.py`):** automatyczny dobór średnicy rury z typoszeregu katalogowego i detekcja podwójnego pionu (*double riser*).
+  * `[ ]` **Zadanie M2.4 (`core/two_phase.py` + `test_two_phase.py`):** przepływ dwufazowy ciecz–para (korelacja Müllera-Steinhagena i Hecka oraz udział pustek Rouhaniego-Axelssona).
 * `[ ]` **Etap M3:** Sieci Rozgałęzione, Solver Strefowy i Plik Projektu
 * `[ ]` **Etap M4:** Aplikacja Okienkowa i Interaktywne Płótno Schematu
 * `[ ]` **Etap M5:** Raportowanie, Zestawienia Materiałowe, Kalibracja i Dystrybucja
 
-**Aktywny Zeszyt Tematyczny:** `docs/zeszyt_04_hydraulika_odcinka.md`.
+**Aktywny Zeszyt Tematyczny:** `docs/zeszyt_05_kryteria_chlodnicze_i_dwufaza.md`.
+
+### Rejestr odłożonych poprawek na sesję testowo-poprawkową Etapu M2:
+1. *(Nieblokujące)* Uporządkowanie ostrzeżenia `RuntimeWarning` z `runpy` przy wywołaniu `python -m coolnet.cli.main ...` (dodanie punktu wejścia `[project.scripts]` `coolnet = "coolnet.cli.main:run_cli"` w `pyproject.toml` lub utworzenie `src/coolnet/cli/__main__.py`).
 
 ---
 
 ## 4. Rejestr Decyzji Architektonicznych (ADR — nie odwracać bez zgody Użytkownika)
-* **ADR-001 (Separacja logiki od detali kodu):** Plany i Zeszyty Tematyczne nie zawierają żadnych nazw funkcji, klas ani struktur kodu. Decyzje o nazewnictwie w kodzie zapadają tuż przed zleceniem dla Programisty i trafiają do `mapa_kodu.md` po przejściu testów.
-* **ADR-002 (Ochrona kontekstu przez Zeszyty Tematyczne):** Szczegółowe rozbicie koncepcyjne realizowane jest w 8 osobnych Zeszytach Tematycznych (`Z01`–`Z08`). Do bieżącej rozmowy załączany jest tylko aktualnie realizowany zeszyt.
-* **ADR-003 (Korekta zakresu Etapu M1):** Odczyt właściwości czynników oraz katalog rur i armatury wchodzą już do Etapu M1, tak aby kalkulator pojedynczego odcinka w CLI liczył realne czynniki i rury.
-* **ADR-004 (Niezależne strefy ciśnienia przed pełnym obiegiem):** Silnik sieciowy liczy niezależne strefy rurociągowe (ssawna, tłoczna, cieczowa, skropliny) przy zadanych warunkach brzegowych.
-* **ADR-005 (Samowystarczalność projektu i dwuwarstwowy katalog):** Baza fabryczna rur/armatury jest oddzielona od elementów użytkownika, a każdy projekt kopiuje pełne parametry fizyczne użytych elementów (*snapshot*) do własnego pliku.
-* **ADR-006 (Jednostki metryczne w wersji bazowej):** Przelicznik jednostek obsługuje na start wyłącznie układ SI oraz metryczne jednostki warsztatowe (`bar(a)`, `bar(g)`, `°C`, `mm`, `kg/h`, `m3/h`, `kW` itd., z domyślnym $p_{\text{atm}} = 101\,325\text{ Pa}$). Calowe rury chłodnicze miedziane posiadają w katalogu handlową etykietę calową, lecz wewnętrznie operują na wymiarach w metrach.
-* **ADR-007 (Woda i glikole włączone do M1, bez solanek):** Zakres płynów w Etapie M1 obejmuje czynniki chłodnicze (jednorodne, mieszaniny, transkrytyczny $\text{CO}_2$) oraz wodę i wodne roztwory glikolu etylenowego i propylenowego. Solanki solne odłożono poza wersję bazową.
-* **ADR-008 (Izolacja katalogu projektu od chmury OneDrive):** Repozytorium i `.venv` utrzymywane są w `C:\Projekty\coolnet-py`, aby uniknąć blokad plików podczas testów i operacji Git na Windows 11.
+* **ADR-001 (Separacja logiki od detali kodu):** Plany i Zeszyty Tematyczne nie zawierają żadnych nazw funkcji, klas ani struktur kodu.
+* **ADR-002 (Ochrona kontekstu przez Zeszyty Tematyczne):** Szczegółowe rozbicie koncepcyjne realizowane jest w 8 osobnych Zeszytach Tematycznych (`Z01`–`Z08`).
+* **ADR-003 (Korekta zakresu Etapu M1):** Odczyt właściwości czynników oraz katalog rur i armatury włączono do Etapu M1.
+* **ADR-004 (Niezależne strefy ciśnienia przed pełnym obiegiem):** Silnik sieciowy liczy niezależne strefy rurociągowe przy zadanych warunkach brzegowych.
+* **ADR-005 (Samowystarczalność projektu i dwuwarstwowy katalog):** Baza fabryczna rur/armatury jest oddzielona od elementów użytkownika, a projekt zapisuje pełny *snapshot* parametrów fizycznych.
+* **ADR-006 (Jednostki metryczne w wersji bazowej):** Obsługa SI oraz metrycznych jednostek warsztatowych (`bar(a)`, `bar(g)`, `°C`, `mm`, `kg/h`, `m3/h`, `kW`, domyślnie $p_{\text{atm}} = 101\,325\text{ Pa}$).
+* **ADR-007 (Woda i glikole włączone do M1, bez solanek):** Obsługa czynników chłodniczych (w tym zeotropowych i transkrytycznego $\text{CO}_2$) oraz wody i wodnych roztworów `MEG`/`MPG`.
+* **ADR-008 (Izolacja katalogu projektu od chmury OneDrive):** Repozytorium utrzymywane w `C:\Projekty\coolnet-py`.
 
 ---
 
-## 5. NASTĘPNY KROK (Instrukcja startowa dla roli `boss` przy Zeszycie 04)
-Po załączeniu `docs/zeszyt_04_hydraulika_odcinka.md` (wraz z `plan_ramowy.md`, `mapa_kodu.md` i `status.md`):
-1. Potwierdź w 2–3 zdaniach zamknięcie Zeszytów 01–03 (moduły `M1.1`–`M1.9`, 184 testy na zielono) oraz przejście do realizacji Zeszytu 04 i domknięcia Etapu M1 (silnik hydrauliczny odcinka + CLI).
-2. Przeanalizuj wszystkie moduły w `docs/zeszyt_04_hydraulika_odcinka.md`, zaplanuj ich podział na małe zadania kodowe (po 1 pliku `.py` + testy, 150–250 linii) oraz wystaw od razu samowystarczalne **`ZLECENIE DLA PROGRAMISTY` — Zadanie M1.10**.
+## 5. NASTĘPNY KROK (Instrukcja kontynuacji prac)
+1. Zapis punktu kontrolnego Git zamykającego Etap M1 (`v0.1.0-m1`).
+2. Realizacja i odbiór od `/programista` kodu **Zadania M2.1** (`src/coolnet/core/cycle_balance.py` + `tests/test_cycle_balance.py`).
+3. Wystawienie kolejnych zleceń Etapu M2: **M2.2** (`refrigeration_diag.py`), **M2.3** (`pipe_sizing.py`) i **M2.4** (`two_phase.py`).
+4. Po zakończeniu serii kodowej Etapu M2 — przeprowadzenie zbiorczej sesji testowo-poprawkowej z `/tester` (`ruff check .`, `pytest`, punkt wejścia CLI oraz walidacja krzyżowa z kalkulatorami branżowymi).
 
 ---
 
 ## 6. Historia sesji
-* **Sesja 0 – 0.5:** Wybór stosu technologicznego i wdrożenie architektury „Trzech Pamięci + Zeszyty Tematyczne”.
-* **Sesja 1:** Weryfikacja środowiska Windows 11 + Python 3.14.7 + `CoolProp 8.1.0`, przeniesienie projektu do `C:\Projekty\coolnet-py`, opracowanie i zatwierdzenie kompletu Zeszytów 01–04 dla Etapu M1, przeprogramowanie roli `/programista` oraz wdrożenie Zadań M1.1 (`units.py`), M1.2 (`validation.py`) i M1.3 (`thermo.py`).
-* **Sesja 2:** Wdrożenie i przetestowanie Zadania M1.4 (`secondary_fluids.py` + `test_secondary_fluids.py`; 105 testów na zielono).
-* **Sesja 3:** Podpięcie i wysyłka repozytorium na GitHuba (`origin/main`) oraz wdrożenie i przetestowanie Zadania M1.5 (`offline_tables.py` + `test_offline_tables.py` — pełne zamknięcie Zeszytu 02).
-* **Sesja 4:** Ulepszenie umiejętności `/programista` (automatyczne komendy PowerShell tworzące katalogi i pliki) oraz pełne wdrożenie i przetestowanie Zeszytu 03: Zadania M1.6 (`catalog/models.py`), M1.7 (`catalog/losses.py`), M1.8 (`catalog/factory_data.py`) i M1.9 (`catalog/repository.py`) — 184 testy na zielono.
+* **Sesja 0 – 0.5:** Wybór stosu technologicznego i architektury „Trzech Pamięci + Zeszyty Tematyczne”.
+* **Sesja 1:** Konfiguracja `C:\Projekty\coolnet-py`, zatwierdzenie Zeszytów 01–04 oraz wdrożenie Zadań M1.1–M1.3 (`units.py`, `validation.py`, `thermo.py`).
+* **Sesja 2:** Wdrożenie Zadania M1.4 (`secondary_fluids.py`; 105 testów na zielono).
+* **Sesja 3:** Synchronizacja z GitHubem (`origin/main`) i wdrożenie Zadania M1.5 (`offline_tables.py` — zamknięcie Zeszytu 02).
+* **Sesja 4:** Pełne wdrożenie Zeszytu 03: Zadania M1.6–M1.9 (`catalog/models.py`, `losses.py`, `factory_data.py`, `repository.py`; 184 testy na zielono).
+* **Sesja 5:** Wdrożenie Zeszytu 04: Zadania M1.10 (`hydraulics.py`, 203 testy) i M1.11 (`pipe_solver.py`, 211 testów na zielono), punkt kontrolny Git (`v0.1.0-m1-code`), opracowanie `zeszyt_05_kryteria_chlodnicze_i_dwufaza.md` i start Etapu M2.
+* **Sesja 6:** Odtworzenie Zadania M1.12 (`cli/__init__.py`, `cli/main.py`, `test_cli.py`), pełny odbiór QA Etapu M1 z `/tester` (naprawa `E501` w `repository.py`, fallback `.mix` w `thermo.py` dla `R448A`/`R449A`/`R452A`, dodanie `tests/test_m1_acceptance.py`; `ruff` czyste, 227/227 testów `pytest` na zielono, próby CLI zaliczone) i zamknięcie Etapu M1 (`v0.1.0-m1`).

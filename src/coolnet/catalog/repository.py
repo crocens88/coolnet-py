@@ -271,7 +271,10 @@ class CatalogRepository:
             msg = f"Rura fabryczna '{pipe.pipe_id}' jest chroniona przed edycją."
             raise FactoryRecordProtectedError(msg)
         if not self._has_material(pipe.material_id):
-            msg = f"Rura '{pipe.pipe_id}' odwołuje się do nieistniejącego materiału '{pipe.material_id}'."
+            msg = (
+                f"Rura '{pipe.pipe_id}' odwołuje się do "
+                f"nieistniejącego materiału '{pipe.material_id}'."
+            )
             raise CatalogError(msg)
         self._user_pipes[pipe.pipe_id] = pipe
 
