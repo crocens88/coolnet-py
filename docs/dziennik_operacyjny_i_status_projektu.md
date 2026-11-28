@@ -23,8 +23,8 @@
   * `[x]` Dokumentacja koncepcyjna Etapu M1: zatwierdzone i zapisane wszystkie 4 zeszyty (`zeszyt_01` – `zeszyt_04`).
   * `[x]` **Zadanie M1.1 (`units.py` + `test_units.py`):** dwukierunkowa konwersja jednostek SI, rozdział $T$ vs $\Delta T$ oraz $p_{\text{abs}}$ / $p_{\text{g}}$ vs $\Delta p$.
   * `[x]` **Zadanie M1.2 (`validation.py` + `test_validation.py`):** stałe fizyczne i jednoetapowa bramka walidacji wejścia SI.
-  * `[x]` **Zadanie M1.3 (`thermo.py` + `test_thermo.py`):** właściwości czynników chłodniczych (`CoolProp`), poślizg zeotropowy (*glide*), stany nadkrytyczne, ochrona linii nasycenia ($0.02\text{ K}$) i buforowanie pamięciowe (łącznie 54 testy `pytest` na zielono).
-  * `[ ]` **Zadanie M1.4:** woda i wodne roztwory glikoli etylenowego/propylenowego (Zeszyt 02, Moduł 2.4).
+  * `[x]` **Zadanie M1.3 (`thermo.py` + `test_thermo.py`):** właściwości czynników chłodniczych (`CoolProp`), poślizg zeotropowy (*glide*), stany nadkrytyczne, ochrona linii nasycenia ($0.02\text{ K}$) i buforowanie pamięciowe.
+  * `[x]` **Zadanie M1.4 (`secondary_fluids.py` + `test_secondary_fluids.py`):** woda czysta i wodne roztwory glikoli `MEG`/`MPG` ($w_g \in (0, 0.60]$), kontrola zamarzania i wrzenia (prawo Raoulta), konwersja $\phi_g \to w_g$, bilans mocy na strumień masy i bufor sesji (`ruff check .` czyste, 105 testów `pytest` na zielono).
   * `[ ]` **Zadanie M1.5:** tryb tablicowy właściwości offline z interpolacją bez ekstrapolacji (Zeszyt 02, Moduł 2.5).
   * `[ ]` **Zadania M1.6+:** katalogi rur, materiałów i armatury (Zeszyt 03), silnik hydrauliki odcinka (Zeszyt 04) oraz interfejs CLI odcinka.
 * `[ ]` **Etap M2:** Specyfika Chłodnicza, Diagnostyka Inżynierska i Dwufaza
@@ -32,7 +32,7 @@
 * `[ ]` **Etap M4:** Aplikacja Okienkowa i Interaktywne Płótno Schematu
 * `[ ]` **Etap M5:** Raportowanie, Zestawienia Materiałowe, Kalibracja i Dystrybucja
 
-**Aktywny Zeszyt Tematyczny na start kolejnej sesji:** `docs/zeszyt_02_termodynamika_czynnikow.md` (dokończenie Modułów 2.4 i 2.5, a następnie przejście do `zeszyt_03_katalogi_rur_i_armatury.md`).
+**Aktywny Zeszyt Tematyczny na start kolejnej sesji:** `docs/zeszyt_02_termodynamika_czynnikow.md` (dokończenie Modułu 2.5 — Zadanie M1.5, a następnie przejście do `docs/zeszyt_03_katalogi_rur_i_armatury.md`).
 
 ---
 
@@ -48,14 +48,18 @@
 
 ---
 
-## 5. NASTĘPNY KROK (Instrukcja startowa dla roli `boss` w Sesji 2)
+## 5. NASTĘPNY KROK (Instrukcja startowa dla roli `boss` w kolejnej sesji)
 Po wywołaniu roli `/boss` z załączonymi plikami (`plan_ramowy.md`, `mapa_kodu.md`, `status.md` oraz `zeszyt_02_termodynamika_czynnikow.md`):
-1. Potwierdź w 2–3 zdaniach przejęcie stanu projektu po ukończeniu Zadania M1.3 (54 testy na zielono).
-2. Od razu wystaw samowystarczalne **`ZLECENIE DLA PROGRAMISTY` — Zadanie M1.4: Woda i wodne roztwory glikoli (`src/coolnet/core/secondary_fluids.py` + `tests/test_secondary_fluids.py`)** realizujące **Moduł 2.4** z `zeszyt_02_termodynamika_czynnikow.md` (woda czysta oraz roztwory wodne glikolu etylenowego `MEG` i propylenowego `MPG` w zakresie ułamka masowego $(0, 0.60]$, kontrola $T_{\text{freeze}}$ z błędem twardym przy zamarzaniu i ostrzeżeniem dla zapasu $< 5\text{ K}$, kontrola wrzenia przy zadanym $p$ oraz przelicznik mocy cieplnej na strumień masy $\dot{m} = \dot{Q} / (c_p \cdot \Delta T)$).
-3. W kolejnym kroku po M1.4 zaplanuj **Zadanie M1.5** zamykające Zeszyt 02 (Moduł 2.5 — tryb tablicowy właściwości offline).
+1. Potwierdź w 2–3 zdaniach przejęcie stanu projektu po ukończeniu Zadania M1.4 (105 testów na zielono).
+2. Od razu wystaw samowystarczalne **`ZLECENIE DLA PROGRAMISTY` — Zadanie M1.5: Tryb tablicowy właściwości offline (`src/coolnet/core/offline_tables.py` + `tests/test_offline_tables.py`)** realizujące **Moduł 2.5** z `zeszyt_02_termodynamika_czynnikow.md`:
+   * stabelaryzowane karty właściwości w jednostkach SI (krzywa nasycenia 1D po ciśnieniu $p$ z interpolacją odcinkami monotoniczną oraz obszar jednofazowy 2D z interpolacją dwuliniową na siatce $(p, \Delta T_{\text{względem nasycenia}})$),
+   * pełna zgodność kontraktu wyjściowego z `SaturationStateSI` / `FluidStateSI` z `thermo.py` (lub dedykowana serializowalna struktura do *snapshotu* projektu),
+   * twardy zakaz ekstrapolacji poza granice tablicy oraz test błędu interpolacji $\le 0.2\%$.
+3. Po zamknięciu M1.5 (koniec Zeszytu 02) przejdź do **`docs/zeszyt_03_katalogi_rur_i_armatury.md`** (Zadanie M1.6).
 
 ---
 
 ## 6. Historia sesji
 * **Sesja 0 – 0.5:** Wybór stosu technologicznego i wdrożenie architektury „Trzech Pamięci + Zeszyty Tematyczne”.
 * **Sesja 1:** Weryfikacja środowiska Windows 11 + Python 3.14.7 + `CoolProp 8.1.0`, przeniesienie projektu do `C:\Projekty\coolnet-py`, opracowanie i zatwierdzenie kompletu Zeszytów 01–04 dla Etapu M1, przeprogramowanie roli `/programista` oraz pełne wdrożenie i przetestowanie Zadań M1.1 (`units.py`), M1.2 (`validation.py`) i M1.3 (`thermo.py`).
+* **Sesja 2:** Wdrożenie, poprawka brzegowa dyskretyzacji `round(t_k, 4)` na granicy krzepnięcia `MPG` oraz pełne przetestowanie Zadania M1.4 (`secondary_fluids.py` + `test_secondary_fluids.py`; `ruff check .` czyste, 105 testów na zielono).
