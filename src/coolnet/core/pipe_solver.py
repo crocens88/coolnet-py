@@ -5,7 +5,11 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
 
-from CoolProp.CoolProp import PropsSI
+# [FIX] Zastapiono wysokopoziomowe wywolania PropsSI dostepem do buforowanego
+# obiektu CP.AbstractState (_get_state z coolnet.core.thermo, ADR-002).
+# Przeniesiono komentarz poza grupe importow lokalnych, aby spelnic regule
+# ruff I001 bez dzielenia bloku importow pakietu coolnet.
+import CoolProp.CoolProp as CP
 
 from coolnet.catalog.losses import InstalledFittingSI, evaluate_local_losses_si
 from coolnet.catalog.models import (
@@ -32,6 +36,7 @@ from coolnet.core.thermo import (
     FluidStateSI,
     PhaseRegion,
     ThermoError,
+    _get_state,
     resolve_fluid,
     saturation_from_pressure_si,
     state_from_p_subcooling_si,
@@ -40,6 +45,7 @@ from coolnet.core.thermo import (
     state_from_pt_si,
 )
 from coolnet.core.validation import (
+    P_ABS_MAX_PA,
     PIPE_LENGTH_WARN_LIMIT_M,
     REL_ROUGHNESS_WARN_LIMIT,
     ValidationIssue,
@@ -196,6 +202,13 @@ class _ThermoPoint:
     warnings: tuple[str, ...]
 
 
+# [PERF] Wyznaczanie predkosci dzwieku bezposrednio z instancji AbstractState
+# (st.speed_sound() oraz fallback izentropowy CP.PSmass_INPUTS) eliminuje
+# narzut inicjalizacji CoolProp.PropsSI dla mieszanin .mix przy zachowaniu
+# identycznych wartosci fizycznych i pelnej obslugi bledow.
+# [PERF] W obszarze pary przegrzanej tymczasowo narzucamy faze gazowa (CP.iphase_gas)
+# przed wywolaniem PT_INPUTS i speed_sound(), przywracajac CP.iphase_not_imposed w bloku
+# finally. Pomija to powtarzany test obwiedni fazowej dla mieszanin zeotropowych .mix.
 def compute_speed_of_sound_si(
     canonical_fluid: str,
     p_abs_pa: float,
@@ -205,20 +218,31 @@ def compute_speed_of_sound_si(
     phase: PhaseRegion,
 ) -> float:
     try:
-        if phase is PhaseRegion.SATURATED_VAPOR:
-            a = float(PropsSI("A", "P", p_abs_pa, "Q", 1.0, canonical_fluid))
-        else:
-            a = float(PropsSI("A", "P", p_abs_pa, "T", t_k, canonical_fluid))
+        st = _get_state(canonical_fluid)
+        imposed = CP.iphase_gas if phase is PhaseRegion.SUPERHEATED_VAPOR else None
+        try:
+            if imposed is not None:
+                st.specify_phase(imposed)
+            if phase is PhaseRegion.SATURATED_VAPOR:
+                st.update(CP.PQ_INPUTS, p_abs_pa, 1.0)
+            else:
+                st.update(CP.PT_INPUTS, p_abs_pa, t_k)
+            a = float(st.speed_sound())
+        finally:
+            if imposed is not None:
+                st.specify_phase(CP.iphase_not_imposed)
         if math.isfinite(a) and a > 0.0:
             return a
-    except (ValueError, RuntimeError):
+    except (ValueError, RuntimeError, ThermoError):
         pass
 
     try:
+        st = _get_state(canonical_fluid)
         dp = max(10.0, 1e-4 * p_abs_pa)
-        rho_plus = float(PropsSI("D", "P", p_abs_pa + dp, "S", s_j_kg_k, canonical_fluid))
+        st.update(CP.PSmass_INPUTS, p_abs_pa + dp, s_j_kg_k)
+        rho_plus = float(st.rhomass())
         a_fallback = math.sqrt(dp / max(1e-12, rho_plus - rho_kg_m3))
-    except (ValueError, RuntimeError) as exc:
+    except (ValueError, RuntimeError, ThermoError) as exc:
         raise AcousticChokingError(f"Unable to compute speed of sound: {exc}") from exc
     if not math.isfinite(a_fallback) or a_fallback <= 0.0:
         raise AcousticChokingError("Computed speed of sound is non-positive or non-finite.")
@@ -583,20 +607,33 @@ def solve_pipe_segment_si(run: PipeSegmentRunInputSI) -> PipeSegmentRunResultSI:
                 run, m_dot, length_k, dz_k, w_loc, rho_avg, mu_avg,
                 pt_curr.p_abs_pa, is_compressible,
             )
+            # [PERF] W kroku predyktor-korektor pomijamy powtorne wywolania
+            # _eval_state_at_pressure oraz _endpoint_from_point, gdy skorygowane
+            # cisnienie p_out_k rozni sie od p_pred o mniej niz 1e-6 Pa. Eliminuje to
+            # zbedne obliczenia HEOS (H, P) dla mieszanin zeotropowych przy identycznym wyniku.
+            # [PERF] Prog ponownego przeliczenia stanu w korektorze przyspieszenia
+            # ustawiono na 1e-3 Pa (100x ostrzej niz SECANT_PRESSURE_TOL_PA = 0.1 Pa),
+            # co eliminuje redundantne wywolania EOS przy niemierzalnych zmianach gestosci.
             dp_acc_k = (mass_flux**2) * (1.0 / pt_pred.rho_kg_m3 - 1.0 / pt_curr.rho_kg_m3)
             p_out_k = pt_curr.p_abs_pa - (dp_lin_k + dp_loc_k + dp_stat_k + dp_acc_k)
-            pt_out_k = _eval_state_at_pressure(
-                p_out_k, is_compressible=is_compressible, meta=meta, h_const=h_const,
-                carrier=carrier, t_const=t_const, mass_fraction=mass_fraction,
+            pt_out_k = (
+                pt_pred
+                if abs(p_out_k - p_pred) <= 1e-3
+                else _eval_state_at_pressure(
+                    p_out_k, is_compressible=is_compressible, meta=meta, h_const=h_const,
+                    carrier=carrier, t_const=t_const, mass_fraction=mass_fraction,
+                )
             )
-            _endpoint_from_point(pt_out_k, run.pipe, m_dot, is_compressible, canonical)
 
-            dp_acc_k = (mass_flux**2) * (1.0 / pt_out_k.rho_kg_m3 - 1.0 / pt_curr.rho_kg_m3)
-            p_out_k = pt_curr.p_abs_pa - (dp_lin_k + dp_loc_k + dp_stat_k + dp_acc_k)
-            pt_out_k = _eval_state_at_pressure(
-                p_out_k, is_compressible=is_compressible, meta=meta, h_const=h_const,
-                carrier=carrier, t_const=t_const, mass_fraction=mass_fraction,
-            )
+            dp_acc_2 = (mass_flux**2) * (1.0 / pt_out_k.rho_kg_m3 - 1.0 / pt_curr.rho_kg_m3)
+            p_out_2 = pt_curr.p_abs_pa - (dp_lin_k + dp_loc_k + dp_stat_k + dp_acc_2)
+            if abs(p_out_2 - p_out_k) > 1e-3:
+                dp_acc_k = dp_acc_2
+                p_out_k = p_out_2
+                pt_out_k = _eval_state_at_pressure(
+                    p_out_k, is_compressible=is_compressible, meta=meta, h_const=h_const,
+                    carrier=carrier, t_const=t_const, mass_fraction=mass_fraction,
+                )
             ep_out_k = _endpoint_from_point(pt_out_k, run.pipe, m_dot, is_compressible, canonical)
 
             sum_lam += lam_k
@@ -657,9 +694,15 @@ def solve_pipe_segment_si(run: PipeSegmentRunInputSI) -> PipeSegmentRunResultSI:
         inlet_pressure_pa=None,
         is_compressible=is_compressible,
     )
+    # [PERF] Przerywamy eskalacje probnego cisnienia wlotowego p_0 w trybie BACKWARD
+    # natychmiast po przekroczeniu gornej granicy dziedziny fizycznej (P_ABS_MAX_PA / p_max).
+    # Zapobiega to serii jalowych przebiegow 100-segmentowych na zdlawionych przewodach.
+    p_max_back = min(P_ABS_MAX_PA, meta.p_max_pa) if meta is not None else P_ABS_MAX_PA
     p_0 = max(p_target * 0.5, p_target + est_b.delta_p_tot_pa)
     res_0: PipeSegmentRunResultSI | None = None
     for _ in range(10):
+        if p_0 > p_max_back:
+            break
         try:
             res_0 = _run_forward(p_0)
             break

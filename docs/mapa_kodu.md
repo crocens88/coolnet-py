@@ -46,6 +46,8 @@
 - `src/coolnet/core/units.py`
 - `src/coolnet/core/validation.py`
 - `src/coolnet/gui_sandbox.py`
+- `src/coolnet/project/__init__.py`
+- `src/coolnet/project/models.py`
 - `tests/test_catalog_factory_data.py`
 - `tests/test_catalog_losses.py`
 - `tests/test_catalog_models.py`
@@ -64,6 +66,7 @@
 - `tests/test_offline_tables.py`
 - `tests/test_pipe_sizing.py`
 - `tests/test_pipe_solver.py`
+- `tests/test_project_models.py`
 - `tests/test_refrigeration_diag.py`
 - `tests/test_secondary_fluids.py`
 - `tests/test_sync_map.py`
@@ -1146,6 +1149,100 @@ Punkt wejścia pakietu CLI umożliwiający wywołanie `python -m coolnet.cli`.
   - `def run_result_to_display_dict(result: PipeSegmentRunResultSI, *, pipe_id: str, pipe_label: str, inner_diameter_m: float, length_m: float, elevation_change_m: float, p_unit: str='bar(a)', dp_unit: str='kPa', t_unit: str='°C', flow_unit: str='kg/h', p_atm_pa: float=STANDARD_ATMOSPHERE_PA) -> dict[str, Any]`
   - `def format_run_report(payload: Mapping[str, Any]) -> str`
   - `def run_cli(argv: Sequence[str] | None=None, *, stdout: TextIO | None=None, stderr: TextIO | None=None) -> int`
+
+### `src/coolnet/project/models.py`
+Niemutowalny model dokumentu projektu wielostrefowego CoolNet (układ SI, Poziom A).
+- **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.core.hydraulics`, `coolnet.core.network_balance`, `coolnet.core.network_solver`, `coolnet.core.network_topology`, `coolnet.core.pipe_solver`, `coolnet.core.refrigeration_diag`, `coolnet.core.units`, `coolnet.core.validation`
+- **Stałe:**
+  - `PROJECT_FORMAT_ID: Final[str] = 'coolnet-project'`
+  - `PROJECT_SCHEMA_VERSION: Final[int] = 1`
+- **Klasy:**
+  - `class ProjectModelError(ValueError)`
+    - `def __init__(self, issues: list[ValidationIssue] | tuple[ValidationIssue, ...]) -> None`
+  - `@dataclass(frozen=True, slots=True) class CanvasPoint2D`
+    - `x: float`
+    - `y: float`
+  - `@dataclass(frozen=True, slots=True) class DisplayPreferencesSI`
+    - `p_atm_pa: float = STANDARD_ATMOSPHERE_PA`
+    - `pressure_unit: str = 'bar(a)'`
+    - `pressure_drop_unit: str = 'kPa'`
+    - `temperature_unit: str = '°C'`
+    - `temp_delta_unit: str = 'K'`
+    - `length_unit: str = 'm'`
+    - `diameter_unit: str = 'mm'`
+    - `mass_flow_unit: str = 'kg/h'`
+    - `power_unit: str = 'kW'`
+  - `@dataclass(frozen=True, slots=True) class ProjectMetadataSI`
+    - `project_id: str`
+    - `name: str`
+    - `author: str = ''`
+    - `description: str = ''`
+    - `created_at_utc: str = ''`
+    - `updated_at_utc: str = ''`
+  - `@dataclass(frozen=True, slots=True) class ProjectNodeSI`
+    - `node_id: str`
+    - `role: NodeRole`
+    - `label: str = ''`
+    - `elevation_m: float | None = None`
+    - `canvas_pos: CanvasPoint2D | None = None`
+  - `@dataclass(frozen=True, slots=True) class ProjectEdgeSI`
+    - `edge_id: str`
+    - `source_node_id: str`
+    - `target_node_id: str`
+    - `pipe: PipeSnapshotSI`
+    - `length_m: float`
+    - `elevation_change_m: float | None = None`
+    - `fittings: tuple[InstalledFittingSI, ...] = ()`
+    - `area_changes: tuple[AreaChangeSpecSI, ...] = ()`
+    - `zeta_extra: float = 0.0`
+    - `ambient_heat_w: float = 0.0`
+    - `waypoints: tuple[CanvasPoint2D, ...] = ()`
+  - `@dataclass(frozen=True, slots=True) class ZoneCalculationConfigSI`
+    - `pressure_mode: NetworkPressureMode = NetworkPressureMode.CONVERGING_KNOWN_ROOT`
+    - `root_pressure_pa: float | None = None`
+    - `root_thermal: ThermalBoundarySpecSI | None = None`
+    - `leaf_flows: tuple[LeafFlowBoundarySI, ...] = ()`
+    - `leaf_thermal_specs: tuple[LeafThermalBoundarySI, ...] = ()`
+    - `leaf_pressure_limits: tuple[LeafPressureLimitSI, ...] = ()`
+    - `root_check_mass_flow_kg_s: float | None = None`
+    - `part_load_mode: PartLoadMode = PartLoadMode.PROPORTIONAL`
+    - `zone_min_load_fraction: float = 1.0`
+    - `auto_node_area_changes: bool = True`
+    - `pressure_tol_pa: float = DEFAULT_NETWORK_PRESSURE_TOL_PA`
+    - `enthalpy_tol_j_kg: float = DEFAULT_NETWORK_ENTHALPY_TOL_J_KG`
+    - `max_iterations: int = DEFAULT_NETWORK_MAX_ITER`
+    - `criteria_override: ZoneDesignCriteriaSI | None = None`
+    - `zone_max_delta_t_sat_k: float | None = None`
+  - `@dataclass(frozen=True, slots=True) class ProjectZoneSI`
+    - `zone_id: str`
+    - `name: str`
+    - `zone_type: PipelineZone`
+    - `fluid_name: str | None = None`
+    - `secondary_fluid: SecondaryFluidSpecSI | None = None`
+    - `archetype_hint: TreeArchetype | None = None`
+    - `nodes: tuple[ProjectNodeSI, ...] = ()`
+    - `edges: tuple[ProjectEdgeSI, ...] = ()`
+    - `calculation: ZoneCalculationConfigSI = ZoneCalculationConfigSI()`
+    - `def get_node(self, node_id: str) -> ProjectNodeSI`
+    - `def get_edge(self, edge_id: str) -> ProjectEdgeSI`
+  - `@dataclass(frozen=True, slots=True) class CoolNetProjectSI`
+    - `metadata: ProjectMetadataSI`
+    - `preferences: DisplayPreferencesSI = DisplayPreferencesSI()`
+    - `zones: tuple[ProjectZoneSI, ...] = ()`
+    - `def get_zone(self, zone_id: str) -> ProjectZoneSI`
+- **Funkcje:**
+  - `def utc_now_iso() -> str`
+  - `def validate_zone_document_si(zone: ProjectZoneSI) -> None`
+  - `def validate_project_si(project: CoolNetProjectSI) -> None`
+  - `def create_empty_project_si(*, name: str='Nowy projekt CoolNet', author: str='', description: str='', project_id: str | None=None, preferences: DisplayPreferencesSI=DisplayPreferencesSI(), now_utc: str | None=None) -> CoolNetProjectSI`
+  - `def has_same_content(first: CoolNetProjectSI, second: CoolNetProjectSI) -> bool`
+  - `def upsert_zone_node(zone: ProjectZoneSI, node: ProjectNodeSI) -> ProjectZoneSI`
+  - `def remove_zone_node(zone: ProjectZoneSI, node_id: str) -> ProjectZoneSI`
+  - `def upsert_zone_edge(zone: ProjectZoneSI, edge: ProjectEdgeSI) -> ProjectZoneSI`
+  - `def remove_zone_edge(zone: ProjectZoneSI, edge_id: str) -> ProjectZoneSI`
+  - `def add_project_zone(project: CoolNetProjectSI, zone: ProjectZoneSI, *, now_utc: str | None=None) -> CoolNetProjectSI`
+  - `def replace_project_zone(project: CoolNetProjectSI, zone: ProjectZoneSI, *, now_utc: str | None=None) -> CoolNetProjectSI`
+  - `def remove_project_zone(project: CoolNetProjectSI, zone_id: str, *, now_utc: str | None=None) -> CoolNetProjectSI`
 
 ### `src/coolnet/gui_sandbox.py`
 - **Importy wewnętrzne:** `coolnet.catalog.factory_data`, `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.cli.main`, `coolnet.core.hydraulics`, `coolnet.core.pipe_solver`, `coolnet.core.secondary_fluids`, `coolnet.core.thermo`, `coolnet.core.units`, `coolnet.core.validation`

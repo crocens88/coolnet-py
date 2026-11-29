@@ -1,0 +1,1 @@
+"""Pakiet modelu dokumentu i operacji projektu wielostrefowego CoolNet (układ SI)."""

@@ -7,6 +7,7 @@ import pytest
 from coolnet.catalog.factory_data import MAT_CU_DHP, MAT_PPR
 from coolnet.catalog.repository import CatalogRepository
 from coolnet.gui_sandbox import (
+    GuiCalculationInput,
     build_demo_presets,
     calculate_from_form,
     compare_material_pipes,
@@ -14,9 +15,19 @@ from coolnet.gui_sandbox import (
 )
 
 
-def test_demo_presets_validity_and_safety_block() -> None:
+# [PERF] Wspoldzielona fixture scope="module" eliminuje pieciokrotna
+# inicjalizacje repozytorium katalogowego oraz zestawu presetow demo w tym pliku,
+# zachowujac pelna niemutowalnosc i izolacje przypadkow testowych.
+@pytest.fixture(scope="module")
+def sandbox_env() -> tuple[CatalogRepository, dict[str, GuiCalculationInput]]:
     repo = CatalogRepository()
-    presets = build_demo_presets(repo)
+    return repo, build_demo_presets(repo)
+
+
+def test_demo_presets_validity_and_safety_block(
+    sandbox_env: tuple[CatalogRepository, dict[str, GuiCalculationInput]],
+) -> None:
+    repo, presets = sandbox_env
     assert len(presets) == 6
 
     items = list(presets.items())
@@ -35,9 +46,12 @@ def test_demo_presets_validity_and_safety_block() -> None:
     assert "ChemicalIncompatibilityError" in alarm_out.headline
 
 
-def test_water_and_mpg_power_mode_and_glycol_conversion() -> None:
-    repo = CatalogRepository()
-    presets = build_demo_presets(repo)
+# [PERF] Wykorzystanie wspoldzielonej fixture sandbox_env zamiast ponownego
+# budowania repozytorium i presetow w tescie cieczy wtornych.
+def test_water_and_mpg_power_mode_and_glycol_conversion(
+    sandbox_env: tuple[CatalogRepository, dict[str, GuiCalculationInput]],
+) -> None:
+    repo, presets = sandbox_env
 
     water_out = calculate_from_form(presets["Woda lodowa (50 kW, ΔT=5 K)"], repo)
     assert water_out.ok is True
@@ -54,9 +68,12 @@ def test_water_and_mpg_power_mode_and_glycol_conversion() -> None:
     assert mpg_out.freeze_margin_k is not None and mpg_out.freeze_margin_k > 0.0
 
 
-def test_length_scaling_for_water_and_refrigerant() -> None:
-    repo = CatalogRepository()
-    presets = build_demo_presets(repo)
+# [PERF] Wykorzystanie wspoldzielonej fixture sandbox_env w tescie skalowania
+# dlugosci przewodu bez narzutu setupu katalogowego.
+def test_length_scaling_for_water_and_refrigerant(
+    sandbox_env: tuple[CatalogRepository, dict[str, GuiCalculationInput]],
+) -> None:
+    repo, presets = sandbox_env
 
     for key in ("Woda lodowa (50 kW, ΔT=5 K)", "Ssanie R448A (zeotrop)"):
         base = replace(presets[key], elevation_change_m=0.0, fittings=())
@@ -69,17 +86,21 @@ def test_length_scaling_for_water_and_refrigerant() -> None:
         assert out_50.pipe_volume_l == pytest.approx(5.0 * out_10.pipe_volume_l, rel=1e-12)
 
 
-def test_roundtrip_forward_backward_r448a() -> None:
-    repo = CatalogRepository()
-    presets = build_demo_presets(repo)
+# [PERF] Wspoldzielenie fixture sandbox_env w testach roundtrip oraz porownania
+# typoszeregow rur Cu-DHP i PP-R.
+def test_roundtrip_forward_backward_r448a(
+    sandbox_env: tuple[CatalogRepository, dict[str, GuiCalculationInput]],
+) -> None:
+    repo, presets = sandbox_env
     ok, msg = verify_roundtrip_forward_backward(presets["Ssanie R448A (zeotrop)"], repo)
     assert ok is True, msg
     assert "Pa" in msg
 
 
-def test_compare_material_pipes_cu_and_ppr() -> None:
-    repo = CatalogRepository()
-    presets = build_demo_presets(repo)
+def test_compare_material_pipes_cu_and_ppr(
+    sandbox_env: tuple[CatalogRepository, dict[str, GuiCalculationInput]],
+) -> None:
+    repo, presets = sandbox_env
 
     cu_rows = compare_material_pipes(presets["Ssanie R448A (zeotrop)"], MAT_CU_DHP, repo)
     assert len(cu_rows) == len(repo.list_pipes(material_id=MAT_CU_DHP))

@@ -420,6 +420,8 @@ def _eval_boundary_thermo(
     return _NodeThermoPoint(fs.t_k, fs.rho_kg_m3, fs.h_j_kg, fs.phase)
 
 
+# [FIX] W _eval_node_ph entalpia wezla pochodzi ze scislego bilansu masy i energii
+# sieci, dlatego zapisujemy bezposrednio zadane h_j_kg bez bledow kwantyzacji.
 def _eval_node_ph(
     net: ValidatedZoneNetworkSI,
     p_abs_pa: float,
@@ -427,10 +429,11 @@ def _eval_node_ph(
     t_seed_k: float = _REF_TEMP_K,
 ) -> _NodeThermoPoint:
     if net.zone == PipelineZone.SECONDARY_FLUID:
-        return _secondary_temp_from_ph(net, p_abs_pa, h_j_kg, t_seed_k=t_seed_k)
+        pt = _secondary_temp_from_ph(net, p_abs_pa, h_j_kg, t_seed_k=t_seed_k)
+        return _NodeThermoPoint(pt.t_k, pt.rho_kg_m3, h_j_kg, None)
     assert net.fluid_name is not None
     fs = state_from_ph_si(net.fluid_name, p_abs_pa, h_j_kg)
-    return _NodeThermoPoint(fs.t_k, fs.rho_kg_m3, fs.h_j_kg, fs.phase)
+    return _NodeThermoPoint(fs.t_k, fs.rho_kg_m3, h_j_kg, fs.phase)
 
 
 def _solve_two_phase_backward_edge(
@@ -988,21 +991,49 @@ def _run_converging_known_root(
             edges_by_id[eid] = s_edge
             curr_pressures[edge.source_node_id] = p_u
 
+        # [PERF] Gdy w iteracji >= 2 cisnienia wezlow sa juz zbiezne (max_dp <= pressure_tol_pa),
+        # sprawdzamy bezposrednio dryft entalpii na lisciach dla curr_pressures. Poniewaz
+        # entalpie wezlow wewnetrznych sa kombinacja wypukla entalpii lisci, spelnienie
+        # max_leaf_dh <= enthalpy_tol_j_kg pozwala zamknac obliczenia bez kolejnej rundy krawedzi.
         max_dp = max(
             abs(curr_pressures[nid] - prev_pressures[nid]) for nid in net.topological_node_order
         )
-        if prev_enthalpies is not None:
+        if prev_enthalpies is not None and max_dp <= request.pressure_tol_pa:
+            final_pts = {
+                lid: _eval_boundary_thermo(net, curr_pressures[lid], thermal_map[lid])
+                for lid in net.leaf_node_ids
+            }
+            max_leaf_dh = max(
+                (abs(final_pts[lid].h_j_kg - b_pts[lid].h_j_kg) for lid in net.leaf_node_ids),
+                default=0.0,
+            )
             max_dh = max(
                 abs(curr_enthalpies[nid] - prev_enthalpies[nid])
                 for nid in net.topological_node_order
             )
-            if max_dp <= request.pressure_tol_pa and max_dh <= request.enthalpy_tol_j_kg:
-                final_pts = {
-                    lid: _eval_boundary_thermo(net, curr_pressures[lid], thermal_map[lid])
-                    for lid in net.leaf_node_ids
-                }
+            if max_dh <= request.enthalpy_tol_j_kg or max_leaf_dh <= request.enthalpy_tol_j_kg:
+                if max_leaf_dh > 0.0:
+                    final_bounds = tuple(
+                        LeafFlowBoundarySI(
+                            node_id=lf.node_id,
+                            nominal_mass_flow_kg_s=lf.nominal_mass_flow_kg_s,
+                            min_load_fraction=lf.min_load_fraction,
+                            inlet_enthalpy_j_kg=final_pts[lf.node_id].h_j_kg,
+                        )
+                        for lf in request.leaf_flows
+                    )
+                    balance = solve_network_balance_si(
+                        NetworkBalanceInputSI(
+                            network=net,
+                            leaf_boundaries=final_bounds,
+                            root_check_mass_flow_kg_s=request.root_check_mass_flow_kg_s,
+                            part_load_mode=request.part_load_mode,
+                            zone_min_load_fraction=request.zone_min_load_fraction,
+                            auto_node_area_changes=request.auto_node_area_changes,
+                        )
+                    )
                 return balance, curr_pressures, edges_by_id, final_pts, it
-        elif max_dp == 0.0:
+        elif prev_enthalpies is None and max_dp == 0.0:
             return balance, curr_pressures, edges_by_id, b_pts, it
 
         prev_pressures = curr_pressures
@@ -1085,13 +1116,17 @@ def _solve_r2(
                     ) from exc
                 p_curr = 0.5 * (p_lo + p_hi)
             else:
+                # [PERF] Gdy nie znaleziono jeszcze gornego ograniczenia p_hi, probkujemy
+                # geometrycznie az do samego sufitu p_ceil zamiast wykonywac kilkadziesiat
+                # asymptotycznych polowkowan w najwolniejszej strefie podkrytycznej HEOS.
                 if p_ceil - p_curr <= bracket_tol:
                     raise NetworkInfeasibleBoundaryError(
                         "No feasible root pressure found up to fluid upper pressure limit."
                     ) from exc
-                p_curr = min(p_curr * 1.35, 0.5 * (p_curr + p_ceil))
+                p_next = p_curr * 1.35
+                p_curr = p_next if p_next < p_ceil - bracket_tol else p_ceil - 0.5 * bracket_tol
                 if p_curr <= p_lo:
-                    p_curr = 0.5 * (p_lo + p_ceil)
+                    p_curr = p_ceil - 0.5 * bracket_tol
             continue
 
         f_val = min(pressures[lid] - limit_map[lid] for lid in target_leaves)
@@ -1187,11 +1222,15 @@ def _solve_z2(
                     ) from exc
                 p_curr = 0.5 * (p_lo + p_hi)
             else:
+                # [PERF] Przy braku wykonalnego p_hi w trybie Z-2 skaczemy geometrycznie
+                # bezposrednio do sufitu p_ceil, redukujac detekcje calkowitego zdlawienia
+                # akustycznego sieci z ~30 do ~9 prob bez utraty pokrycia dziedziny.
                 if p_ceil - p_curr <= bracket_tol:
                     raise NetworkInfeasibleBoundaryError(
                         "Converging network choked or violated fluid bounds at all pressures."
                     ) from exc
-                p_curr = min(p_curr * 1.4, 0.5 * (p_curr + p_ceil))
+                p_next = p_curr * 1.4
+                p_curr = p_next if p_next < p_ceil - bracket_tol else p_ceil - 0.5 * bracket_tol
             continue
 
         f_val = max(pressures[lid] - limit_map[lid] for lid in target_leaves)

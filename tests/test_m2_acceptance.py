@@ -6,6 +6,7 @@ import math
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -297,7 +298,10 @@ def test_scenario_d_cli_entrypoints_without_runtime_warning() -> None:
     existing_py_path = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing_py_path}" if existing_py_path else src_dir
 
-    for module_name in ("coolnet.cli", "coolnet.cli.main"):
+    # [PERF] Dwa niezalezne wywolania podprocesow CLI (-m coolnet.cli oraz
+    # -m coolnet.cli.main) uruchamiamy rownolegle w ThreadPoolExecutor, skracajac
+    # czas zimnego startu interpreterow o polowe przy identycznych asercjach.
+    def _run_entry(module_name: str) -> tuple[str, subprocess.CompletedProcess[str]]:
         proc = subprocess.run(
             [sys.executable, "-W", "error", "-m", module_name, "pipes"],
             cwd=repo_root,
@@ -306,6 +310,12 @@ def test_scenario_d_cli_entrypoints_without_runtime_warning() -> None:
             text=True,
             check=False,
         )
+        return module_name, proc
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(_run_entry, ("coolnet.cli", "coolnet.cli.main")))
+
+    for module_name, proc in results:
         assert proc.returncode == 0, f"Blad dla {module_name}: stderr={proc.stderr!r}"
         assert proc.stderr == ""
         assert "cu_dhp" in proc.stdout

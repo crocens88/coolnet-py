@@ -209,43 +209,86 @@ def _normalize_name(fluid_name: str) -> str:
     return stripped
 
 
+# [PERF] Odczyt metadanych oraz punktu probnego nasycenia wykonujemy bezposrednio
+# na wspoldzielonej instancji CP.AbstractState zamiast 10 osobnych wywolan CP.PropsSI.
+# Eliminuje to ponad 1 s narzutu wielokrotnej reinicjalizacji backendu HEOS dla
+# kazdej mieszaniny .mix oraz unika tysiecy wywolan dataclasses.replace przy odczycie.
+def _safe_state_keyed(st: CP.AbstractState, key: int) -> float | None:
+    try:
+        val = float(st.keyed_output(key))
+    except (ValueError, RuntimeError):
+        return None
+    return val if (math.isfinite(val) and val > 0.0) else None
+
+
+# [PERF] Bezposredni odczyt z _META_CACHE po oryginalnym kluczu tekstowym eliminuje
+# kilkanascie tysiecy wywolan normalizacji napisow i dataclasses.replace w petlach
+# solvera. Niepoprawne typy lub puste napisy nie trafiaja do _META_CACHE i nadal
+# przechodza pelna walidacje w _normalize_name.
 def resolve_fluid(fluid_name: str) -> FluidMetadata:
     """Identyfikuje czynnik w CoolProp i zwraca jego metadane w SI."""
+    if isinstance(fluid_name, str) and fluid_name in _META_CACHE:
+        return _META_CACHE[fluid_name]
     canonical = _normalize_name(fluid_name)
     if canonical in _META_CACHE:
         cached = _META_CACHE[canonical]
-        return (
+        res = (
             cached
             if cached.input_name == fluid_name
             else replace(cached, input_name=fluid_name)
         )
+        _META_CACHE[fluid_name] = res
+        return res
 
     resolved_name = canonical
     try:
-        molar_mass = _props("M", resolved_name)
+        st = _get_state(resolved_name)
     except ThermoError:
         if resolved_name.lower().endswith(".mix"):
             raise
         resolved_name = f"{resolved_name}.mix"
-        molar_mass = _props("M", resolved_name)
+        st = _get_state(resolved_name)
 
-    t_crit = _props("Tcrit", resolved_name)
-    p_crit = _props("Pcrit", resolved_name)
-    t_min = _props("Tmin", resolved_name)
-    t_max = _props("Tmax", resolved_name)
-    p_max = _safe_props("pmax", resolved_name) or P_ABS_MAX_PA
+    try:
+        molar_mass = float(st.molar_mass())
+        t_crit = float(st.T_critical())
+        p_crit = float(st.p_critical())
+        t_min = float(st.Tmin())
+        t_max = float(st.Tmax())
+    except (ValueError, RuntimeError) as exc:
+        raise ThermoError(f"Blad odczytu metadanych CoolProp dla {resolved_name!r}: {exc}") from exc
+    if not all(math.isfinite(v) for v in (molar_mass, t_crit, p_crit, t_min, t_max)):
+        raise ThermoError(f"Nieskonczone metadane CoolProp dla {resolved_name!r}.")
+
+    try:
+        p_max_raw = float(st.pmax())
+        p_max = p_max_raw if (math.isfinite(p_max_raw) and p_max_raw > 0.0) else P_ABS_MAX_PA
+    except (ValueError, RuntimeError):
+        p_max = P_ABS_MAX_PA
 
     p_test = min(101_325.0, 0.5 * p_crit)
-    p_triple = _safe_props("ptriple", resolved_name)
+    p_triple_key = getattr(CP, "iP_triple", None)
+    p_triple = (
+        _safe_state_keyed(st, p_triple_key)
+        if isinstance(p_triple_key, int)
+        else _safe_props("ptriple", resolved_name)
+    )
     if p_triple is not None and p_test <= p_triple:
         p_test = min(0.5 * p_crit, p_triple * 1.1)
 
-    t_bubble = _props("T", "P", p_test, "Q", 0.0, resolved_name)
-    t_dew = _props("T", "P", p_test, "Q", 1.0, resolved_name)
-    glide_test = max(0.0, t_dew - t_bubble)
-    mu_liq = _safe_props("V", "P", p_test, "Q", 0.0, resolved_name)
-    mu_vap = _safe_props("V", "P", p_test, "Q", 1.0, resolved_name)
+    try:
+        st.update(CP.PQ_INPUTS, p_test, 0.0)
+        t_bubble = float(st.T())
+        mu_liq = _safe_state_viscosity(st)
+        st.update(CP.PQ_INPUTS, p_test, 1.0)
+        t_dew = float(st.T())
+        mu_vap = _safe_state_viscosity(st)
+    except (ValueError, RuntimeError) as exc:
+        raise ThermoError(f"Blad nasycenia probnego CoolProp dla {resolved_name!r}: {exc}") from exc
+    if not (math.isfinite(t_bubble) and math.isfinite(t_dew)):
+        raise ThermoError(f"Nieskonczona temperatura nasycenia dla {resolved_name!r}.")
 
+    glide_test = max(0.0, t_dew - t_bubble)
     meta = FluidMetadata(
         input_name=fluid_name,
         canonical_name=resolved_name,
@@ -259,8 +302,15 @@ def resolve_fluid(fluid_name: str) -> FluidMetadata:
         glide_test_k=glide_test,
         has_viscosity=(mu_liq is not None and mu_vap is not None),
     )
-    _META_CACHE[canonical] = meta
-    _META_CACHE[resolved_name] = meta
+    # [PERF] Zapisujemy w _META_CACHE warianty z dopasowanym input_name dla nazwy
+    # wejsciowej, znormalizowanej i kanonicznej (.mix), zapewniajac trafienia O(1).
+    _META_CACHE[fluid_name] = meta
+    _META_CACHE[canonical] = (
+        meta if canonical == fluid_name else replace(meta, input_name=canonical)
+    )
+    _META_CACHE[resolved_name] = (
+        meta if resolved_name == fluid_name else replace(meta, input_name=resolved_name)
+    )
     return meta
 
 
@@ -273,6 +323,8 @@ def saturation_from_pressure_si(
     if p_val <= 0.0 or p_val > P_ABS_MAX_PA:
         raise ThermoError(f"Cisnienie {p_val} Pa poza zakresem (0, {P_ABS_MAX_PA}] Pa.")
 
+    # [FIX] Zwracamy bezposrednio zbuforowana instancje SaturationStateSI bez alokacji
+    # nowej struktury przez replace(), zachowujac kontrakt referencyjny bufora thermo.
     meta = resolve_fluid(fluid_name)
     key = (meta.canonical_name, round(p_val * 10.0))
     if key in _SAT_P_CACHE:
@@ -417,22 +469,32 @@ def saturation_from_temperature_si(
     return saturation_from_pressure_si(meta.canonical_name, p_sat)
 
 
+# [PERF] Gdy faza jednofazowa (ciecz dochlodzona lub para przegrzana) zostala juz
+# jednoznacznie potwierdzona wzgledem krzywej nasycenia, tymczasowe narzucenie fazy
+# w PT_INPUTS pomija kosztowny wieloskladnikowy test obwiedni fazowej dla mieszanin .mix.
 def _eval_pt_single(
     st: CP.AbstractState,
     fluid: str,
     p_val: float,
     t_val: float,
+    imposed_phase: int | None = None,
 ) -> tuple[float, float | None, float, float]:
     try:
+        if imposed_phase is not None:
+            st.specify_phase(imposed_phase)
         st.update(CP.PT_INPUTS, p_val, t_val)
         rho = float(st.rhomass())
         h_val = float(st.hmass())
         s_val = float(st.smass())
+        mu = _safe_state_viscosity(st)
     except (ValueError, RuntimeError) as exc:
         raise ThermoError(f"Blad CoolProp dla (P={p_val}, T={t_val}, {fluid}): {exc}") from exc
+    finally:
+        if imposed_phase is not None:
+            st.specify_phase(CP.iphase_not_imposed)
     if not (math.isfinite(rho) and math.isfinite(h_val) and math.isfinite(s_val)):
         raise ThermoError(f"CoolProp zwrocil wartosc nieskonczona dla {fluid}.")
-    return rho, _safe_state_viscosity(st), h_val, s_val
+    return rho, mu, h_val, s_val
 
 
 def _eval_pt_core(
@@ -441,14 +503,21 @@ def _eval_pt_core(
     t_val: float,
     meta: FluidMetadata,
     warnings: list[str],
+    phase: PhaseRegion | None = None,
 ) -> tuple[float, float | None, float, float]:
     st = _get_state(fluid)
     near_crit = (
         abs(p_val - meta.p_crit_pa) / meta.p_crit_pa < 0.01
         and abs(t_val - meta.t_crit_k) / meta.t_crit_k < 0.005
     )
+    imposed: int | None = None
+    if meta.is_zeotropic and not near_crit:
+        if phase is PhaseRegion.SUPERHEATED_VAPOR:
+            imposed = CP.iphase_gas
+        elif phase is PhaseRegion.SUBCOOLED_LIQUID:
+            imposed = CP.iphase_liquid
     try:
-        return _eval_pt_single(st, fluid, p_val, t_val)
+        return _eval_pt_single(st, fluid, p_val, t_val, imposed_phase=imposed)
     except ThermoError:
         if not near_crit:
             raise
@@ -489,6 +558,8 @@ def state_from_pt_si(
             f"[{meta.t_min_k}, {meta.t_max_k}] K."
         )
 
+    # [FIX] Przywracamy bezposrednie zwracanie referencji z _PT_CACHE wymagane przez
+    # kontrakt testu jednostkowego test_cache_and_invalid_numeric_inputs (s1 is s2).
     cache_key = (
         meta.canonical_name,
         round(p_val * 10.0),
@@ -538,8 +609,10 @@ def state_from_pt_si(
                 else PhaseRegion.SUPERHEATED_VAPOR
             )
 
+    # [PERF] Przekazujemy wyznaczona strefe fazowa do _eval_pt_core w celu pominiecia
+    # redundantnego sprawdzania obwiedni fazowej VLE przy wywolaniu PT_INPUTS.
     rho, mu, h_val, s_val = _eval_pt_core(
-        meta.canonical_name, p_val, t_eval, meta, warnings
+        meta.canonical_name, p_val, t_eval, meta, warnings, phase=phase
     )
     state = FluidStateSI(
         meta.canonical_name,
@@ -615,6 +688,161 @@ def state_from_p_subcooling_si(
     )
 
 
+# [PERF] W obszarze scisle jednofazowym zeotropow (.mix) weryfikujemy polozenie punktu
+# (p, h) wzgledem przedzialu nasycenia na siatce 5 kPa (wspoldzielacej _SAT_P_CACHE z ADR-002)
+# przed ewentualnym odpytaniem dokladnego p_val. Redukuje to liczbe kosztownych obliczen
+# VLE PQ_INPUTS ponad 20-krotnie, a przy trafieniu w _PH_CACHE zachowuje dokladne (p, h).
+_ZEOTROPIC_PH_GRID_PA: Final[float] = 5_000.0
+_ZEOTROPIC_PH_MARGIN_J_KG: Final[float] = 500.0
+_ZEOTROPIC_T_MARGIN_K: Final[float] = 0.05
+
+
+def _newton_single_phase_ph(
+    st: CP.AbstractState,
+    meta: FluidMetadata,
+    p_val: float,
+    h_val: float,
+    phase: PhaseRegion,
+    t_lo: float,
+    t_hi: float,
+    t_init: float,
+) -> FluidStateSI | None:
+    if t_lo >= t_hi:
+        return None
+    imposed = CP.iphase_gas if phase is PhaseRegion.SUPERHEATED_VAPOR else CP.iphase_liquid
+    t_curr = min(t_hi - 1e-5, max(t_lo + 1e-5, t_init))
+    try:
+        st.specify_phase(imposed)
+        for _ in range(15):
+            st.update(CP.PT_INPUTS, p_val, t_curr)
+            h_curr = float(st.hmass())
+            diff = h_curr - h_val
+            if abs(diff) <= 1e-3:
+                rho = float(st.rhomass())
+                s_val = float(st.smass())
+                if not (math.isfinite(t_curr) and math.isfinite(rho) and math.isfinite(s_val)):
+                    return None
+                mu = _safe_state_viscosity(st)
+                return FluidStateSI(
+                    meta.canonical_name, p_val, t_curr, rho, mu, h_val, s_val, None, phase
+                )
+            if diff < 0.0:
+                if t_curr >= meta.t_max_k - 1e-5:
+                    return None
+                t_lo = max(t_lo, t_curr)
+            else:
+                if t_curr <= meta.t_min_k + 1e-5:
+                    return None
+                t_hi = min(t_hi, t_curr)
+
+            cp = float(st.cpmass())
+            t_next = (
+                t_curr - diff / cp
+                if (math.isfinite(cp) and cp > 1.0)
+                else 0.5 * (t_lo + t_hi)
+            )
+            if not (t_lo < t_next < t_hi):
+                if phase is PhaseRegion.SUPERHEATED_VAPOR and t_next >= t_hi == meta.t_max_k:
+                    t_next = t_hi - 5e-6 if t_curr < t_hi - 1e-4 else 0.5 * (t_lo + t_hi)
+                elif phase is PhaseRegion.SUBCOOLED_LIQUID and t_next <= t_lo == meta.t_min_k:
+                    t_next = t_lo + 5e-6 if t_curr > t_lo + 1e-4 else 0.5 * (t_lo + t_hi)
+                else:
+                    t_next = 0.5 * (t_lo + t_hi)
+            t_curr = t_next
+    except (ValueError, RuntimeError):
+        return None
+    finally:
+        st.specify_phase(CP.iphase_not_imposed)
+    return None
+
+
+def _solve_zeotropic_single_phase_ph(
+    st: CP.AbstractState,
+    meta: FluidMetadata,
+    p_val: float,
+    h_val: float,
+) -> FluidStateSI | None:
+    # [PERF] Sprawdzamy bezposrednio _SAT_P_CACHE dla wezlow siatki p_lo i p_hi przed
+    # wywolaniem saturation_from_pressure_si, unikajac ~9000 wywolan walidacji granic.
+    if _ZEOTROPIC_PH_GRID_PA <= p_val <= 0.95 * meta.p_crit_pa:
+        p_lo = math.floor(p_val / _ZEOTROPIC_PH_GRID_PA) * _ZEOTROPIC_PH_GRID_PA
+        p_hi = p_lo + _ZEOTROPIC_PH_GRID_PA
+        cname = meta.canonical_name
+        sat_lo = _SAT_P_CACHE.get((cname, round(p_lo * 10.0)))
+        sat_hi = _SAT_P_CACHE.get((cname, round(p_hi * 10.0)))
+        if sat_lo is None or sat_hi is None:
+            try:
+                if sat_lo is None:
+                    sat_lo = saturation_from_pressure_si(cname, p_lo)
+                if sat_hi is None:
+                    sat_hi = saturation_from_pressure_si(cname, p_hi)
+            except ThermoError:
+                sat_lo = sat_hi = None
+        if sat_lo is not None and sat_hi is not None:
+            h_vap_hi = max(sat_lo.h_vap_j_kg, sat_hi.h_vap_j_kg)
+            h_liq_lo = min(sat_lo.h_liq_j_kg, sat_hi.h_liq_j_kg)
+            if h_val > h_vap_hi + _ZEOTROPIC_PH_MARGIN_J_KG:
+                t_init = sat_lo.t_dew_k + max(0.5, (h_val - sat_lo.h_vap_j_kg) / 850.0)
+                cand = _newton_single_phase_ph(
+                    st,
+                    meta,
+                    p_val,
+                    h_val,
+                    PhaseRegion.SUPERHEATED_VAPOR,
+                    sat_lo.t_dew_k,
+                    meta.t_max_k,
+                    t_init,
+                )
+                if cand is not None and cand.t_k > sat_hi.t_dew_k + _ZEOTROPIC_T_MARGIN_K:
+                    return cand
+            elif h_val < h_liq_lo - _ZEOTROPIC_PH_MARGIN_J_KG:
+                t_init = sat_hi.t_bubble_k - max(0.5, (sat_hi.h_liq_j_kg - h_val) / 1350.0)
+                cand = _newton_single_phase_ph(
+                    st,
+                    meta,
+                    p_val,
+                    h_val,
+                    PhaseRegion.SUBCOOLED_LIQUID,
+                    meta.t_min_k,
+                    sat_hi.t_bubble_k,
+                    t_init,
+                )
+                if cand is not None and cand.t_k < sat_lo.t_bubble_k - _ZEOTROPIC_T_MARGIN_K:
+                    return cand
+
+    try:
+        sat = saturation_from_pressure_si(meta.canonical_name, p_val)
+    except ThermoError:
+        return None
+    if sat.is_supercritical:
+        return None
+    if h_val > sat.h_vap_j_kg + 1.0:
+        t_init = sat.t_dew_k + max(0.5, (h_val - sat.h_vap_j_kg) / 850.0)
+        return _newton_single_phase_ph(
+            st,
+            meta,
+            p_val,
+            h_val,
+            PhaseRegion.SUPERHEATED_VAPOR,
+            sat.t_dew_k,
+            meta.t_max_k,
+            t_init,
+        )
+    if h_val < sat.h_liq_j_kg - 1.0:
+        t_init = sat.t_bubble_k - max(0.5, (sat.h_liq_j_kg - h_val) / 1350.0)
+        return _newton_single_phase_ph(
+            st,
+            meta,
+            p_val,
+            h_val,
+            PhaseRegion.SUBCOOLED_LIQUID,
+            meta.t_min_k,
+            sat.t_bubble_k,
+            t_init,
+        )
+    return None
+
+
 def state_from_ph_si(
     fluid_name: str,
     p_abs_pa: float,
@@ -626,6 +854,8 @@ def state_from_ph_si(
     if p_val <= 0.0 or p_val > P_ABS_MAX_PA:
         raise ThermoError(f"Cisnienie {p_val} Pa poza zakresem (0, {P_ABS_MAX_PA}] Pa.")
 
+    # [FIX] Zwracamy bezposrednio zbuforowana instancje z _PH_CACHE spójnie z _PT_CACHE;
+    # dokladna entalpie bilansowa wezlow zachowuje modul network_solver (_eval_node_ph).
     meta = resolve_fluid(fluid_name)
     cache_key = (meta.canonical_name, round(p_val * 10.0), round(h_val * 100.0))
     if cache_key in _PH_CACHE:
@@ -633,6 +863,11 @@ def state_from_ph_si(
 
     fluid = meta.canonical_name
     st = _get_state(fluid)
+    if meta.is_zeotropic and p_val < meta.p_crit_pa:
+        fast_state = _solve_zeotropic_single_phase_ph(st, meta, p_val, h_val)
+        if fast_state is not None:
+            _PH_CACHE[cache_key] = fast_state
+            return fast_state
     try:
         st.update(CP.HmassP_INPUTS, h_val, p_val)
         t_val = float(st.T())

@@ -1,0 +1,656 @@
+"""Niemutowalny model dokumentu projektu wielostrefowego CoolNet (układ SI, Poziom A)."""
+
+# Łatka E501: zawinięto 10 linii przekraczających limit 100 znaków (ruff check)
+# bez jakiejkolwiek zmiany logiki walidacji, kontraktów publicznych ani sygnatur.
+
+import math
+import uuid
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from typing import Final, TypeGuard
+
+from coolnet.catalog.losses import InstalledFittingSI
+from coolnet.catalog.models import PipeSnapshotSI
+from coolnet.core.hydraulics import AreaChangeSpecSI
+from coolnet.core.network_balance import LeafFlowBoundarySI, PartLoadMode
+from coolnet.core.network_solver import (
+    DEFAULT_NETWORK_ENTHALPY_TOL_J_KG,
+    DEFAULT_NETWORK_MAX_ITER,
+    DEFAULT_NETWORK_PRESSURE_TOL_PA,
+    LeafPressureLimitSI,
+    LeafThermalBoundarySI,
+    NetworkPressureMode,
+    ThermalBoundarySpecSI,
+)
+from coolnet.core.network_topology import NodeRole, TreeArchetype
+from coolnet.core.pipe_solver import SecondaryFluidSpecSI
+from coolnet.core.refrigeration_diag import PipelineZone, ZoneDesignCriteriaSI
+from coolnet.core.units import P_ATM_MAX_PA, P_ATM_MIN_PA, STANDARD_ATMOSPHERE_PA
+from coolnet.core.validation import ValidationIssue, ValidationSeverity
+
+PROJECT_FORMAT_ID: Final[str] = "coolnet-project"
+PROJECT_SCHEMA_VERSION: Final[int] = 1
+
+
+class ProjectModelError(ValueError):
+    """Wyjątek naruszenia niezmienników Poziomu A modelu projektu CoolNet."""
+
+    def __init__(self, issues: list[ValidationIssue] | tuple[ValidationIssue, ...]) -> None:
+        normalized = tuple(issues)
+        if not normalized:
+            raise ValueError("ProjectModelError wymaga co najmniej jednego ValidationIssue.")
+        self.issues: tuple[ValidationIssue, ...] = normalized
+        msg = "; ".join(
+            f"[{iss.code}] {iss.field}: {iss.message}"
+            if iss.field
+            else f"[{iss.code}] {iss.message}"
+            for iss in normalized
+        )
+        super().__init__(msg)
+
+
+def _is_real(val: object) -> TypeGuard[int | float]:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+
+
+def _is_int(val: object) -> TypeGuard[int]:
+    return isinstance(val, int) and not isinstance(val, bool)
+
+
+def _is_non_empty_str(val: object) -> TypeGuard[str]:
+    return isinstance(val, str) and bool(val.strip())
+
+
+def _issue(code: str, field: str, message: str) -> ValidationIssue:
+    return ValidationIssue(
+        code=code, field=field, message=message, severity=ValidationSeverity.ERROR
+    )
+
+
+def _req_str(val: object, field: str, issues: list[ValidationIssue]) -> None:
+    if not _is_non_empty_str(val):
+        issues.append(_issue("INVALID_STRING", field, "Wymagany niepusty napis."))
+
+
+def _req_real(
+    val: object,
+    field: str,
+    issues: list[ValidationIssue],
+    *,
+    gt: float | None = None,
+    ge: float | None = None,
+    le: float | None = None,
+) -> None:
+    if not _is_real(val):
+        issues.append(_issue("INVALID_NUMBER", field, "Wymagana skończona liczba rzeczywista."))
+    elif (
+        (gt is not None and val <= gt)
+        or (ge is not None and val < ge)
+        or (le is not None and val > le)
+    ):
+        issues.append(_issue("OUT_OF_RANGE", field, f"Wartość {val} poza dozwolonym zakresem."))
+
+
+def _check_thermal_spec(spec: object, field: str, issues: list[ValidationIssue]) -> None:
+    if not isinstance(spec, ThermalBoundarySpecSI):
+        issues.append(_issue("INVALID_THERMAL_SPEC", field, "Oczekiwano ThermalBoundarySpecSI."))
+        return
+    for attr in ("t_k", "enthalpy_j_kg", "superheat_k", "subcooling_k", "quality"):
+        val = getattr(spec, attr)
+        if val is not None:
+            _req_real(val, f"{field}.{attr}", issues)
+    if spec.t_k is not None and _is_real(spec.t_k) and spec.t_k <= 0.0:
+        issues.append(_issue("OUT_OF_RANGE", f"{field}.t_k", "Wymagane t_k > 0.0 K."))
+    if spec.quality is not None and _is_real(spec.quality) and not (0.0 <= spec.quality <= 1.0):
+        issues.append(_issue("OUT_OF_RANGE", f"{field}.quality", "Wymagane quality w [0.0, 1.0]."))
+
+
+@dataclass(frozen=True, slots=True)
+class CanvasPoint2D:
+    """Punkt 2D na płótnie schematu instalacji."""
+
+    x: float
+    y: float
+
+    def __post_init__(self) -> None:
+        issues: list[ValidationIssue] = []
+        _req_real(self.x, "x", issues)
+        _req_real(self.y, "y", issues)
+        if issues:
+            raise ProjectModelError(issues)
+
+
+@dataclass(frozen=True, slots=True)
+class DisplayPreferencesSI:
+    """Preferencje jednostek prezentacji oraz ciśnienie atmosferyczne projektu w SI."""
+
+    p_atm_pa: float = STANDARD_ATMOSPHERE_PA
+    pressure_unit: str = "bar(a)"
+    pressure_drop_unit: str = "kPa"
+    temperature_unit: str = "°C"
+    temp_delta_unit: str = "K"
+    length_unit: str = "m"
+    diameter_unit: str = "mm"
+    mass_flow_unit: str = "kg/h"
+    power_unit: str = "kW"
+
+    def __post_init__(self) -> None:
+        issues: list[ValidationIssue] = []
+        _req_real(self.p_atm_pa, "p_atm_pa", issues, ge=P_ATM_MIN_PA, le=P_ATM_MAX_PA)
+        for attr in (
+            "pressure_unit",
+            "pressure_drop_unit",
+            "temperature_unit",
+            "temp_delta_unit",
+            "length_unit",
+            "diameter_unit",
+            "mass_flow_unit",
+            "power_unit",
+        ):
+            _req_str(getattr(self, attr), attr, issues)
+        if issues:
+            raise ProjectModelError(issues)
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectMetadataSI:
+    """Metadane identyfikacyjne i czasowe dokumentu projektu."""
+
+    project_id: str
+    name: str
+    author: str = ""
+    description: str = ""
+    created_at_utc: str = ""
+    updated_at_utc: str = ""
+
+    def __post_init__(self) -> None:
+        issues: list[ValidationIssue] = []
+        for attr in ("project_id", "name", "created_at_utc", "updated_at_utc"):
+            _req_str(getattr(self, attr), attr, issues)
+        for attr in ("author", "description"):
+            if not isinstance(getattr(self, attr), str):
+                issues.append(_issue("INVALID_STRING", attr, "Wymagany obiekt typu str."))
+        if issues:
+            raise ProjectModelError(issues)
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectNodeSI:
+    """Węzeł sieci rurociągów w strefie projektu."""
+
+    node_id: str
+    role: NodeRole
+    label: str = ""
+    elevation_m: float | None = None
+    canvas_pos: CanvasPoint2D | None = None
+
+    def __post_init__(self) -> None:
+        issues: list[ValidationIssue] = []
+        _req_str(self.node_id, "node_id", issues)
+        if not isinstance(self.role, NodeRole):
+            issues.append(_issue("INVALID_NODE_ROLE", "role", "Wymagana instancja NodeRole."))
+        if not isinstance(self.label, str):
+            issues.append(_issue("INVALID_STRING", "label", "Wymagany napis str."))
+        if self.elevation_m is not None:
+            _req_real(self.elevation_m, "elevation_m", issues)
+        if self.canvas_pos is not None and not isinstance(self.canvas_pos, CanvasPoint2D):
+            issues.append(_issue("INVALID_CANVAS_POS", "canvas_pos", "Wymagany CanvasPoint2D."))
+        if issues:
+            raise ProjectModelError(issues)
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectEdgeSI:
+    """Skierowany odcinek rurociągu łączący dwa węzły strefy w układzie SI."""
+
+    edge_id: str
+    source_node_id: str
+    target_node_id: str
+    pipe: PipeSnapshotSI
+    length_m: float
+    elevation_change_m: float | None = None
+    fittings: tuple[InstalledFittingSI, ...] = ()
+    area_changes: tuple[AreaChangeSpecSI, ...] = ()
+    zeta_extra: float = 0.0
+    ambient_heat_w: float = 0.0
+    waypoints: tuple[CanvasPoint2D, ...] = ()
+
+    def __post_init__(self) -> None:
+        issues: list[ValidationIssue] = []
+        _req_str(self.edge_id, "edge_id", issues)
+        _req_str(self.source_node_id, "source_node_id", issues)
+        _req_str(self.target_node_id, "target_node_id", issues)
+        if _is_non_empty_str(self.source_node_id) and self.source_node_id == self.target_node_id:
+            issues.append(_issue("SELF_LOOP", "target_node_id", "Zakaz pętli własnej krawędzi."))
+        if not isinstance(self.pipe, PipeSnapshotSI):
+            issues.append(_issue("INVALID_PIPE", "pipe", "Wymagana instancja PipeSnapshotSI."))
+        else:
+            _req_real(self.pipe.inner_diameter_m, "pipe.inner_diameter_m", issues, gt=0.0)
+            _req_real(self.pipe.outer_diameter_m, "pipe.outer_diameter_m", issues, gt=0.0)
+            if (
+                _is_real(self.pipe.inner_diameter_m)
+                and _is_real(self.pipe.outer_diameter_m)
+                and self.pipe.outer_diameter_m <= self.pipe.inner_diameter_m
+            ):
+                issues.append(_issue("INVALID_PIPE_GEOMETRY", "pipe", "Wymagane d_out > d_in."))
+        _req_real(self.length_m, "length_m", issues, gt=0.0)
+        if self.elevation_change_m is not None:
+            _req_real(self.elevation_change_m, "elevation_change_m", issues)
+        if not isinstance(self.fittings, tuple):
+            issues.append(_issue("INVALID_FITTINGS", "fittings", "Wymagana krotka kształtek."))
+        else:
+            # [FIX] Zawinieto wywolania _issue przekraczajace 100 znakow w walidacji
+            # ProjectEdgeSI.__post_init__, aby spelnic limit dlugosci linii ruff E501
+            # bez zmiany kodow bledow, nazw pol ani komunikatow walidacyjnych.
+            for idx, fit in enumerate(self.fittings):
+                if not isinstance(fit, InstalledFittingSI):
+                    issues.append(_issue("INVALID_FITTING", f"fittings[{idx}]", "Błędny typ."))
+                elif not _is_int(fit.count) or fit.count < 1:
+                    issues.append(
+                        _issue("INVALID_COUNT", f"fittings[{idx}].count", "Wymagane >=1.")
+                    )
+        if not isinstance(self.area_changes, tuple) or not all(
+            isinstance(ac, AreaChangeSpecSI) for ac in self.area_changes
+        ):
+            issues.append(
+                _issue("INVALID_AREA_CHANGES", "area_changes", "Błędne zmiany przekroju.")
+            )
+        _req_real(self.zeta_extra, "zeta_extra", issues, ge=0.0)
+        _req_real(self.ambient_heat_w, "ambient_heat_w", issues)
+        if not isinstance(self.waypoints, tuple) or not all(
+            isinstance(pt, CanvasPoint2D) for pt in self.waypoints
+        ):
+            issues.append(
+                _issue("INVALID_WAYPOINTS", "waypoints", "Wymagane punkty CanvasPoint2D.")
+            )
+        if issues:
+            raise ProjectModelError(issues)
+
+
+@dataclass(frozen=True, slots=True)
+class ZoneCalculationConfigSI:
+    """Warunki brzegowe i parametry numeryczne solvera dla pojedynczej strefy."""
+
+    pressure_mode: NetworkPressureMode = NetworkPressureMode.CONVERGING_KNOWN_ROOT
+    root_pressure_pa: float | None = None
+    root_thermal: ThermalBoundarySpecSI | None = None
+    leaf_flows: tuple[LeafFlowBoundarySI, ...] = ()
+    leaf_thermal_specs: tuple[LeafThermalBoundarySI, ...] = ()
+    leaf_pressure_limits: tuple[LeafPressureLimitSI, ...] = ()
+    root_check_mass_flow_kg_s: float | None = None
+    part_load_mode: PartLoadMode = PartLoadMode.PROPORTIONAL
+    zone_min_load_fraction: float = 1.0
+    auto_node_area_changes: bool = True
+    pressure_tol_pa: float = DEFAULT_NETWORK_PRESSURE_TOL_PA
+    enthalpy_tol_j_kg: float = DEFAULT_NETWORK_ENTHALPY_TOL_J_KG
+    max_iterations: int = DEFAULT_NETWORK_MAX_ITER
+    criteria_override: ZoneDesignCriteriaSI | None = None
+    zone_max_delta_t_sat_k: float | None = None
+
+    def __post_init__(self) -> None:
+        issues: list[ValidationIssue] = []
+        if not isinstance(self.pressure_mode, NetworkPressureMode):
+            issues.append(_issue("INVALID_ENUM", "pressure_mode", "Błędny NetworkPressureMode."))
+        if not isinstance(self.part_load_mode, PartLoadMode):
+            issues.append(_issue("INVALID_ENUM", "part_load_mode", "Błędny PartLoadMode."))
+        if self.root_pressure_pa is not None:
+            _req_real(self.root_pressure_pa, "root_pressure_pa", issues, gt=0.0)
+        if self.root_thermal is not None:
+            _check_thermal_spec(self.root_thermal, "root_thermal", issues)
+        if self.root_check_mass_flow_kg_s is not None:
+            _req_real(self.root_check_mass_flow_kg_s, "root_check_mass_flow_kg_s", issues, ge=0.0)
+        _req_real(self.zone_min_load_fraction, "zone_min_load_fraction", issues, gt=0.0, le=1.0)
+        if not isinstance(self.auto_node_area_changes, bool):
+            issues.append(_issue("INVALID_BOOL", "auto_node_area_changes", "Wymagany bool."))
+        _req_real(self.pressure_tol_pa, "pressure_tol_pa", issues, gt=0.0)
+        _req_real(self.enthalpy_tol_j_kg, "enthalpy_tol_j_kg", issues, gt=0.0)
+        if not _is_int(self.max_iterations) or self.max_iterations < 1:
+            issues.append(_issue("INVALID_MAX_ITER", "max_iterations", "Wymagane int >= 1."))
+        if self.criteria_override is not None and not isinstance(
+            self.criteria_override, ZoneDesignCriteriaSI
+        ):
+            issues.append(_issue("INVALID_CRITERIA", "criteria_override", "Błędne kryteria."))
+        if self.zone_max_delta_t_sat_k is not None:
+            _req_real(self.zone_max_delta_t_sat_k, "zone_max_delta_t_sat_k", issues, gt=0.0)
+        self._validate_leaf_collections(issues)
+        if issues:
+            raise ProjectModelError(issues)
+
+    def _validate_leaf_collections(self, issues: list[ValidationIssue]) -> None:
+        if not isinstance(self.leaf_flows, tuple):
+            issues.append(_issue("INVALID_TUPLE", "leaf_flows", "Wymagana krotka."))
+        else:
+            seen: set[str] = set()
+            for i, lf in enumerate(self.leaf_flows):
+                if not isinstance(lf, LeafFlowBoundarySI):
+                    issues.append(_issue("INVALID_ITEM", f"leaf_flows[{i}]", "Błędny typ."))
+                    continue
+                _req_str(lf.node_id, f"leaf_flows[{i}].node_id", issues)
+                if lf.node_id in seen:
+                    issues.append(_issue("DUPLICATE_NODE_ID", "leaf_flows", lf.node_id))
+                seen.add(lf.node_id)
+                _req_real(lf.nominal_mass_flow_kg_s, f"leaf_flows[{i}].flow", issues, ge=0.0)
+                _req_real(lf.min_load_fraction, f"leaf_flows[{i}].min_load", issues, gt=0.0, le=1.0)
+                if lf.inlet_enthalpy_j_kg is not None:
+                    _req_real(lf.inlet_enthalpy_j_kg, f"leaf_flows[{i}].enthalpy", issues)
+        if not isinstance(self.leaf_thermal_specs, tuple):
+            issues.append(_issue("INVALID_TUPLE", "leaf_thermal_specs", "Wymagana krotka."))
+        else:
+            seen_t: set[str] = set()
+            for i, lt in enumerate(self.leaf_thermal_specs):
+                if not isinstance(lt, LeafThermalBoundarySI):
+                    issues.append(_issue("INVALID_ITEM", f"leaf_thermal_specs[{i}]", "Błędny typ."))
+                    continue
+                _req_str(lt.node_id, f"leaf_thermal_specs[{i}].node_id", issues)
+                if lt.node_id in seen_t:
+                    issues.append(_issue("DUPLICATE_NODE_ID", "leaf_thermal_specs", lt.node_id))
+                seen_t.add(lt.node_id)
+                _check_thermal_spec(lt.thermal, f"leaf_thermal_specs[{i}].thermal", issues)
+        if not isinstance(self.leaf_pressure_limits, tuple):
+            issues.append(_issue("INVALID_TUPLE", "leaf_pressure_limits", "Wymagana krotka."))
+        else:
+            seen_p: set[str] = set()
+            # [FIX] Zawinieto linie komunikatu bledu dla leaf_pressure_limits do limitu
+            # 100 znakow wymaganego przez konfiguracje lintera ruff (E501).
+            for i, lp in enumerate(self.leaf_pressure_limits):
+                if not isinstance(lp, LeafPressureLimitSI):
+                    issues.append(
+                        _issue("INVALID_ITEM", f"leaf_pressure_limits[{i}]", "Błędny typ.")
+                    )
+                    continue
+                _req_str(lp.node_id, f"leaf_pressure_limits[{i}].node_id", issues)
+                if lp.node_id in seen_p:
+                    issues.append(_issue("DUPLICATE_NODE_ID", "leaf_pressure_limits", lp.node_id))
+                seen_p.add(lp.node_id)
+                _req_real(lp.pressure_pa, f"leaf_pressure_limits[{i}].pressure_pa", issues, gt=0.0)
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectZoneSI:
+    """Strefa rurociągowa projektu CoolNet w układzie SI (szkic lub gotowa sieć)."""
+
+    zone_id: str
+    name: str
+    zone_type: PipelineZone
+    fluid_name: str | None = None
+    secondary_fluid: SecondaryFluidSpecSI | None = None
+    archetype_hint: TreeArchetype | None = None
+    nodes: tuple[ProjectNodeSI, ...] = ()
+    edges: tuple[ProjectEdgeSI, ...] = ()
+    calculation: ZoneCalculationConfigSI = ZoneCalculationConfigSI()
+
+    def __post_init__(self) -> None:
+        validate_zone_document_si(self)
+
+    def get_node(self, node_id: str) -> ProjectNodeSI:
+        """Zwraca węzeł o podanym identyfikatorze lub rzuca KeyError."""
+        for node in self.nodes:
+            if node.node_id == node_id:
+                return node
+        raise KeyError(node_id)
+
+    def get_edge(self, edge_id: str) -> ProjectEdgeSI:
+        """Zwraca krawędź o podanym identyfikatorze lub rzuca KeyError."""
+        for edge in self.edges:
+            if edge.edge_id == edge_id:
+                return edge
+        raise KeyError(edge_id)
+
+
+@dataclass(frozen=True, slots=True)
+class CoolNetProjectSI:
+    """Główny niemutowalny dokument wielostrefowego projektu CoolNet w SI."""
+
+    metadata: ProjectMetadataSI
+    preferences: DisplayPreferencesSI = DisplayPreferencesSI()
+    zones: tuple[ProjectZoneSI, ...] = ()
+
+    def __post_init__(self) -> None:
+        validate_project_si(self)
+
+    def get_zone(self, zone_id: str) -> ProjectZoneSI:
+        """Zwraca strefę o podanym identyfikatorze lub rzuca KeyError."""
+        for zone in self.zones:
+            if zone.zone_id == zone_id:
+                return zone
+        raise KeyError(zone_id)
+
+
+def utc_now_iso() -> str:
+    """Zwraca bieżący znacznik czasu UTC w formacie ISO-8601."""
+    return datetime.now(UTC).isoformat()
+
+
+def validate_zone_document_si(zone: ProjectZoneSI) -> None:
+    """Waliduje spójność dokumentową i referencyjną strefy (Poziom A)."""
+    issues: list[ValidationIssue] = []
+    _req_str(zone.zone_id, "zone_id", issues)
+    _req_str(zone.name, "name", issues)
+    if not isinstance(zone.zone_type, PipelineZone):
+        issues.append(_issue("INVALID_ZONE_TYPE", "zone_type", "Wymagany PipelineZone."))
+    if zone.archetype_hint is not None and not isinstance(zone.archetype_hint, TreeArchetype):
+        issues.append(_issue("INVALID_ARCHETYPE", "archetype_hint", "Wymagany TreeArchetype."))
+    if zone.fluid_name is not None and zone.secondary_fluid is not None:
+        issues.append(_issue("CONFLICTING_FLUIDS", "fluid_name", "Wykluczające się czynniki."))
+    if zone.fluid_name is not None:
+        _req_str(zone.fluid_name, "fluid_name", issues)
+    if zone.secondary_fluid is not None:
+        if not isinstance(zone.secondary_fluid, SecondaryFluidSpecSI):
+            issues.append(_issue("INVALID_SECONDARY", "secondary_fluid", "Błędny typ glikolu."))
+        else:
+            carrier = getattr(zone.secondary_fluid.carrier, "value", zone.secondary_fluid.carrier)
+            _req_str(carrier, "secondary_fluid.carrier", issues)
+            _req_real(
+                zone.secondary_fluid.mass_fraction,
+                "secondary_fluid.mass_fraction",
+                issues,
+                ge=0.0,
+                le=0.6,
+            )
+    node_ids: set[str] = set()
+    if not isinstance(zone.nodes, tuple):
+        issues.append(_issue("INVALID_NODES", "nodes", "Wymagana krotka węzłów."))
+    else:
+        for node in zone.nodes:
+            if not isinstance(node, ProjectNodeSI):
+                issues.append(_issue("INVALID_NODE", "nodes", "Wymagany ProjectNodeSI."))
+            elif node.node_id in node_ids:
+                issues.append(_issue("DUPLICATE_NODE_ID", "nodes", node.node_id))
+            else:
+                node_ids.add(node.node_id)
+    edge_ids: set[str] = set()
+    if not isinstance(zone.edges, tuple):
+        issues.append(_issue("INVALID_EDGES", "edges", "Wymagana krotka krawędzi."))
+    else:
+        for edge in zone.edges:
+            if not isinstance(edge, ProjectEdgeSI):
+                issues.append(_issue("INVALID_EDGE", "edges", "Wymagany ProjectEdgeSI."))
+                continue
+            if edge.edge_id in edge_ids:
+                issues.append(_issue("DUPLICATE_EDGE_ID", "edges", edge.edge_id))
+            else:
+                edge_ids.add(edge.edge_id)
+            if edge.source_node_id not in node_ids:
+                issues.append(_issue("DANGLING_SOURCE_NODE", "edges", edge.source_node_id))
+            if edge.target_node_id not in node_ids:
+                issues.append(_issue("DANGLING_TARGET_NODE", "edges", edge.target_node_id))
+    if not isinstance(zone.calculation, ZoneCalculationConfigSI):
+        issues.append(_issue("INVALID_CALC", "calculation", "Wymagany ZoneCalculationConfigSI."))
+    else:
+        for lf in zone.calculation.leaf_flows:
+            if lf.node_id not in node_ids:
+                issues.append(_issue("DANGLING_LEAF_FLOW", "calculation.leaf_flows", lf.node_id))
+        for lt in zone.calculation.leaf_thermal_specs:
+            if lt.node_id not in node_ids:
+                issues.append(
+                    _issue("DANGLING_LEAF_THERMAL", "calculation.leaf_thermal_specs", lt.node_id)
+                )
+        for lp in zone.calculation.leaf_pressure_limits:
+            if lp.node_id not in node_ids:
+                issues.append(
+                    _issue("DANGLING_LEAF_PRESSURE", "calculation.leaf_pressure_limits", lp.node_id)
+                )
+    if issues:
+        raise ProjectModelError(issues)
+
+
+def validate_project_si(project: CoolNetProjectSI) -> None:
+    """Waliduje spójność dokumentową projektu wielostrefowego (Poziom A)."""
+    issues: list[ValidationIssue] = []
+    # [FIX] Zawinieto linie walidacji typu DisplayPreferencesSI przekraczajaca 100 znakow
+    # w funkcji validate_project_si zgodnie ze standardem formatowania ruff E501.
+    if not isinstance(project.metadata, ProjectMetadataSI):
+        issues.append(_issue("INVALID_METADATA", "metadata", "Wymagany ProjectMetadataSI."))
+    if not isinstance(project.preferences, DisplayPreferencesSI):
+        issues.append(
+            _issue("INVALID_PREFERENCES", "preferences", "Wymagany DisplayPreferencesSI.")
+        )
+    if not isinstance(project.zones, tuple):
+        issues.append(_issue("INVALID_ZONES", "zones", "Wymagana krotka stref."))
+    else:
+        seen_zones: set[str] = set()
+        for zone in project.zones:
+            if not isinstance(zone, ProjectZoneSI):
+                issues.append(_issue("INVALID_ZONE", "zones", "Wymagany ProjectZoneSI."))
+            elif zone.zone_id in seen_zones:
+                issues.append(_issue("DUPLICATE_ZONE_ID", "zones", zone.zone_id))
+            else:
+                seen_zones.add(zone.zone_id)
+    if issues:
+        raise ProjectModelError(issues)
+
+
+def create_empty_project_si(
+    *,
+    name: str = "Nowy projekt CoolNet",
+    author: str = "",
+    description: str = "",
+    project_id: str | None = None,
+    preferences: DisplayPreferencesSI = DisplayPreferencesSI(),
+    now_utc: str | None = None,
+) -> CoolNetProjectSI:
+    """Tworzy nowy, pusty dokument projektu CoolNet w układzie SI."""
+    pid = uuid.uuid4().hex if project_id is None else project_id
+    ts = utc_now_iso() if now_utc is None else now_utc
+    meta = ProjectMetadataSI(
+        project_id=pid,
+        name=name,
+        author=author,
+        description=description,
+        created_at_utc=ts,
+        updated_at_utc=ts,
+    )
+    return CoolNetProjectSI(metadata=meta, preferences=preferences, zones=())
+
+
+def has_same_content(first: CoolNetProjectSI, second: CoolNetProjectSI) -> bool:
+    """Porównuje merytoryczną zawartość dwóch projektów z pominięciem updated_at_utc."""
+    aligned_meta = replace(first.metadata, updated_at_utc=second.metadata.updated_at_utc)
+    return (
+        aligned_meta == second.metadata
+        and first.preferences == second.preferences
+        and first.zones == second.zones
+    )
+
+
+# [FIX] Rozbito wyrazenie generatorowe w upsert_zone_node na wieloliniowe wywolanie
+# tuple(...), eliminujac naruszenie limitu 100 znakow (ruff E501) przy zachowaniu logiki.
+def upsert_zone_node(zone: ProjectZoneSI, node: ProjectNodeSI) -> ProjectZoneSI:
+    """Dodaje nowy węzeł na koniec lub podmienia istniejący w miejscu po node_id."""
+    if not isinstance(node, ProjectNodeSI):
+        raise ProjectModelError([_issue("INVALID_NODE", "node", "Wymagany ProjectNodeSI.")])
+    if any(existing.node_id == node.node_id for existing in zone.nodes):
+        nodes = tuple(
+            node if existing.node_id == node.node_id else existing for existing in zone.nodes
+        )
+    else:
+        nodes = (*zone.nodes, node)
+    return replace(zone, nodes=nodes)
+
+
+def remove_zone_node(zone: ProjectZoneSI, node_id: str) -> ProjectZoneSI:
+    """Atomowo usuwa węzeł wraz z incydentnymi krawędziami i warunkami brzegowymi liści."""
+    if not any(existing.node_id == node_id for existing in zone.nodes):
+        raise ProjectModelError([_issue("NODE_NOT_FOUND", "node_id", f"Brak węzła {node_id!r}.")])
+    nodes = tuple(n for n in zone.nodes if n.node_id != node_id)
+    edges = tuple(
+        e for e in zone.edges if e.source_node_id != node_id and e.target_node_id != node_id
+    )
+    calc = replace(
+        zone.calculation,
+        leaf_flows=tuple(lf for lf in zone.calculation.leaf_flows if lf.node_id != node_id),
+        leaf_thermal_specs=tuple(
+            lt for lt in zone.calculation.leaf_thermal_specs if lt.node_id != node_id
+        ),
+        leaf_pressure_limits=tuple(
+            lp for lp in zone.calculation.leaf_pressure_limits if lp.node_id != node_id
+        ),
+    )
+    return replace(zone, nodes=nodes, edges=edges, calculation=calc)
+
+
+# [FIX] Zawinieto linie przekraczajace 100 znakow w funkcjach edycji krawedzi
+# upsert_zone_edge oraz remove_zone_edge zgodnie z wymogiem lintera ruff (E501).
+def upsert_zone_edge(zone: ProjectZoneSI, edge: ProjectEdgeSI) -> ProjectZoneSI:
+    """Dodaje nową krawędź na koniec lub podmienia istniejącą w miejscu po edge_id."""
+    if not isinstance(edge, ProjectEdgeSI):
+        raise ProjectModelError([_issue("INVALID_EDGE", "edge", "Wymagany ProjectEdgeSI.")])
+    if any(existing.edge_id == edge.edge_id for existing in zone.edges):
+        edges = tuple(
+            edge if existing.edge_id == edge.edge_id else existing for existing in zone.edges
+        )
+    else:
+        edges = (*zone.edges, edge)
+    return replace(zone, edges=edges)
+
+
+def remove_zone_edge(zone: ProjectZoneSI, edge_id: str) -> ProjectZoneSI:
+    """Usuwa krawędź o podanym identyfikatorze ze strefy."""
+    if not any(existing.edge_id == edge_id for existing in zone.edges):
+        raise ProjectModelError(
+            [_issue("EDGE_NOT_FOUND", "edge_id", f"Brak krawędzi {edge_id!r}.")]
+        )
+    return replace(zone, edges=tuple(e for e in zone.edges if e.edge_id != edge_id))
+
+
+def add_project_zone(
+    project: CoolNetProjectSI, zone: ProjectZoneSI, *, now_utc: str | None = None
+) -> CoolNetProjectSI:
+    """Dopisuje nową strefę o unikalnym zone_id i aktualizuje updated_at_utc."""
+    if not isinstance(zone, ProjectZoneSI):
+        raise ProjectModelError([_issue("INVALID_ZONE", "zone", "Wymagany ProjectZoneSI.")])
+    if any(existing.zone_id == zone.zone_id for existing in project.zones):
+        raise ProjectModelError([_issue("DUPLICATE_ZONE_ID", "zone_id", zone.zone_id)])
+    ts = utc_now_iso() if now_utc is None else now_utc
+    meta = replace(project.metadata, updated_at_utc=ts)
+    return replace(project, metadata=meta, zones=(*project.zones, zone))
+
+
+def replace_project_zone(
+    project: CoolNetProjectSI, zone: ProjectZoneSI, *, now_utc: str | None = None
+) -> CoolNetProjectSI:
+    """Podmienia istniejącą strefę w miejscu po zone_id i aktualizuje updated_at_utc."""
+    if not isinstance(zone, ProjectZoneSI):
+        raise ProjectModelError([_issue("INVALID_ZONE", "zone", "Wymagany ProjectZoneSI.")])
+    if not any(existing.zone_id == zone.zone_id for existing in project.zones):
+        raise ProjectModelError([_issue("ZONE_NOT_FOUND", "zone_id", zone.zone_id)])
+    # [FIX] Zawinieto wyrazenia krotkowe stref w replace_project_zone oraz
+    # remove_project_zone ponizej 100 znakow na linie (ruff E501).
+    ts = utc_now_iso() if now_utc is None else now_utc
+    meta = replace(project.metadata, updated_at_utc=ts)
+    zones = tuple(
+        zone if existing.zone_id == zone.zone_id else existing for existing in project.zones
+    )
+    return replace(project, metadata=meta, zones=zones)
+
+
+def remove_project_zone(
+    project: CoolNetProjectSI, zone_id: str, *, now_utc: str | None = None
+) -> CoolNetProjectSI:
+    """Usuwa strefę o podanym zone_id z projektu i aktualizuje updated_at_utc."""
+    if not any(existing.zone_id == zone_id for existing in project.zones):
+        raise ProjectModelError([_issue("ZONE_NOT_FOUND", "zone_id", zone_id)])
+    ts = utc_now_iso() if now_utc is None else now_utc
+    meta = replace(project.metadata, updated_at_utc=ts)
+    remaining = tuple(z for z in project.zones if z.zone_id != zone_id)
+    return replace(project, metadata=meta, zones=remaining)
