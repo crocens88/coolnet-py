@@ -18,17 +18,17 @@ Aplikacja inżynierska w Pythonie 3.12+ do obliczeń hydraulicznych, termodynami
 - [x] **Etap M4 / Zeszyt 07 (Model projektu wielostrefowego, trwałość `.coolnet.json`, autozapis, szablony, Undo/Redo i raport CLI sieci)** — ukończony i odebrany (`414 passed in 23.44s`, `v0.4.0-m4`).
 - [ ] **Etap M5 / Zeszyt 08 — część GUI (`tkinter` + `ttk`, proste i funkcjonalne okno robocze, płótno schematu, jednostki w locie i diagnostyka)** — Zeszyt 08 zatwierdzony, plan realizacji w falach (DAG):
   - **Fala 1 (równoległa — 3 niezależne bezokienkowe moduły fundamentowe UI) — UKOŃCZONA (`458 passed`):**
-    - [x] Krok 5.1 (`Programista`, model `Średni`): `src/coolnet/ui/canvas_geometry.py` + `tests/test_ui_canvas_geometry.py` (kamera 2D, zoom względem kursora, fit-to-view, siatka, hit-testing węzłów/łamanych, routing ortogonalny L/Z, podział łamanej i detekcja zakrętów 90°)
-    - [x] Krok 5.3 (`Programista`, model `Średni`): `src/coolnet/ui/unit_presenter.py` + `tests/test_ui_unit_presenter.py` (dwukierunkowy adapter jednostek w locie z lokalnym p_atm i rozdziałem T od dT, ochrona bit-po-bicie przed dryfem zaokrągleń, modele tabel/etykiet/dymków i 4-poziomowa klasyfikacja wizualna diagnostyki)
-    - [x] Krok 5.4 (`Programista`, model `Średni`): `src/coolnet/ui/calc_coordinator.py` + `tests/test_ui_calc_coordinator.py` (wielowątkowy koordynator obliczeń w tle spięty z revision_id, odrzucanie przestarzałych rewizji, cache klucza fizycznego strefy i indeks Centrum Diagnostyki)
-  - **Fala 2 (równoległa — edycja graficzna i kontroler sesji):**
-    - [ ] Krok 5.2 (`Programista`, model `Średni`): `src/coolnet/ui/graph_editing.py` + `tests/test_ui_graph_editing.py` (przecinanie rury nowym węzłem w proporcji alfa z zachowaniem niezmienników L/dz/Q i liczby kształtek, przesuwanie pojedyncze/grupowe, usuwanie grupowe, jawna synchronizacja kolan 90°, auto-układ 2D drzewa)
-    - [ ] Krok 5.5 (`Programista`, model `Średni`): `src/coolnet/ui/session_controller.py` + `tests/test_ui_session_controller.py` (bezokienkowy kontroler sesji łączący Undo/Redo, transakcje edycyjne, zmianę jednostek w locie, koordynator obliczeń, nawigację diagnostyczną oraz autozapis/odzyskiwanie `.coolnet.autosave.json`)
-  - **Fala 3 (prosta powłoka okienkowa `tkinter` + `ttk`):**
-    - [ ] Krok 5.6 (`Programista`, model `Średni`): `src/coolnet/ui/canvas_widget.py` + `tests/test_ui_canvas_widget.py` (funkcjonalny widżet `tk.Canvas` — siatka, węzły, rury ortogonalne, kolory diagnostyki, ścieżka krytyczna, zaznaczanie i przeciąganie)
-    - [ ] Krok 5.7 (`Programista`, model `Średni`): `src/coolnet/ui/main_window.py` + `tests/test_ui_main_window.py` (główne okno `ttk.PanedWindow` / `ttk.Notebook`: pasek narzędzi, inspektor właściwości, tabela `ttk.Treeview`, Centrum Diagnostyki i zakładka szybkiego kalkulatora odcinka)
+    - [x] Krok 5.1 (`Programista`, `Średni`): `src/coolnet/ui/canvas_geometry.py` + `tests/test_ui_canvas_geometry.py`
+    - [x] Krok 5.3 (`Programista`, `Średni`): `src/coolnet/ui/unit_presenter.py` + `tests/test_ui_unit_presenter.py`
+    - [x] Krok 5.4 (`Programista`, `Średni`): `src/coolnet/ui/calc_coordinator.py` + `tests/test_ui_calc_coordinator.py`
+  - **Fala 2 (równoległa — edycja graficzna i kontroler sesji) — UKOŃCZONA (`473 passed`):**
+    - [x] Krok 5.2 (`Programista`, `Neon — rozszerzony`): `src/coolnet/ui/graph_editing.py` + `tests/test_ui_graph_editing.py`
+    - [x] Krok 5.5 (`Programista`, `Neon — rozszerzony`): `src/coolnet/ui/session_controller.py` + `tests/test_ui_session_controller.py`
+  - **Fala 3 (sekwencyjna powłoka okienkowa `tkinter` + `ttk`):**
+    - [ ] Krok 5.6 (`Programista`, `Neon — rozszerzony`): `src/coolnet/ui/canvas_widget.py` + `tests/test_ui_canvas_widget.py` (funkcjonalny widżet `tk.Canvas` — siatka z ochroną gęstości, węzły, rury ortogonalne, kolory diagnostyki, obwiednia ścieżki krytycznej, dymki, zaznaczanie, przecinanie rury i przeciąganie z 1 wpisem Undo)
+    - [ ] Krok 5.7 (`Programista`, `Carbon — średni`): `src/coolnet/ui/main_window.py` + `tests/test_ui_main_window.py` (główne okno `ttk.PanedWindow` / `ttk.Notebook`: pasek narzędzi, inspektor właściwości z ochroną przed dryfem zaokrągleń, tabela `ttk.Treeview`, Centrum Diagnostyki i zakładka szybkiego kalkulatora odcinka)
   - **Fala 4 (integracja pakietu/CLI i odbiór QA):**
-    - [ ] Krok 5.8 (`Tester`, model `Średni`): `src/coolnet/ui/__init__.py`, integracja CLI startu GUI, profilowanie czasu testów i testy akceptacyjne `tests/test_m5_acceptance.py`
+    - [ ] Krok 5.8 (`Tester`, `Carbon — średni`): `src/coolnet/ui/__init__.py`, integracja CLI startu GUI, profilowanie czasu testów i testy akceptacyjne `tests/test_m5_acceptance.py`
 - [ ] **Etap M6 / Zeszyt 08 — część wykonawcza (Zestawienie materiałowe BOM, eksporty SVG/CSV/HTML-do-druku, walidacja krzyżowa i paczka `.exe`)** — zaplanowany po odbiorze Etapu M5.
 
 ## 4. Rejestr decyzji architektonicznych (ADR)
@@ -47,4 +47,4 @@ Aplikacja inżynierska w Pythonie 3.12+ do obliczeń hydraulicznych, termodynami
 - *(Brak).*
 
 ## 6. Następny krok
-1. Zrealizować równoległą **Falę 2** Etapu M5 — Kroki **5.2** (`graph_editing.py`) oraz **5.5** (`session_controller.py`), odebrać oba raporty i wystawić Falę 3 (`canvas_widget.py` + `main_window.py`).
+1. Zrealizować **Krok 5.6** (`src/coolnet/ui/canvas_widget.py` + `tests/test_ui_canvas_widget.py`), a po jego odbiorze wystawić **Krok 5.7** (`main_window.py`).

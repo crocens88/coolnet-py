@@ -55,6 +55,8 @@
 - `src/coolnet/project/templates.py`
 - `src/coolnet/ui/calc_coordinator.py`
 - `src/coolnet/ui/canvas_geometry.py`
+- `src/coolnet/ui/graph_editing.py`
+- `src/coolnet/ui/session_controller.py`
 - `src/coolnet/ui/unit_presenter.py`
 - `tests/test_catalog_factory_data.py`
 - `tests/test_catalog_losses.py`
@@ -87,6 +89,8 @@
 - `tests/test_two_phase.py`
 - `tests/test_ui_calc_coordinator.py`
 - `tests/test_ui_canvas_geometry.py`
+- `tests/test_ui_graph_editing.py`
+- `tests/test_ui_session_controller.py`
 - `tests/test_ui_unit_presenter.py`
 - `tests/test_units.py`
 - `tests/test_validation.py`
@@ -1485,6 +1489,98 @@ Pure 2D canvas geometry, camera transforms, orthogonal routing, and hit-testing.
   - `def project_point_onto_polyline(query: CanvasPoint2D, polyline: Sequence[CanvasPoint2D]) -> PolylineProjectionResult`
   - `def split_polyline_at_alpha(polyline: Sequence[CanvasPoint2D], alpha: float) -> tuple[CanvasPoint2D, tuple[CanvasPoint2D, ...], tuple[CanvasPoint2D, ...]]`
   - `def hit_test_zone(camera: Camera2D, zone: ProjectZoneSI, screen_point: CanvasPoint2D, *, hit_radius_px: float=DEFAULT_HIT_RADIUS_PX, node_radius_world: float=DEFAULT_NODE_RADIUS_WORLD, grid_step: float | None=DEFAULT_GRID_STEP) -> HitTestResult`
+
+### `src/coolnet/ui/graph_editing.py`
+Headless, immutable 2D/SI graph editing operations for pipeline zones.
+- **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.core.network_topology`, `coolnet.core.validation`, `coolnet.project.models`, `coolnet.ui.canvas_geometry`
+- **Stałe:**
+  - `DEFAULT_MIN_SEGMENT_LENGTH_M: Final[float] = 0.001`
+  - `DEFAULT_SPLIT_ALPHA_MIN: Final[float] = 0.001`
+  - `DEFAULT_LAYOUT_LAYER_SPACING: Final[float] = 180.0`
+  - `DEFAULT_LAYOUT_BRANCH_SPACING: Final[float] = 120.0`
+- **Klasy:**
+  - `class GraphEditingError(ValueError)`
+  - `@dataclass(frozen=True, slots=True) class EdgeSplitResult`
+    - `zone: ProjectZoneSI`
+    - `removed_edge_id: str`
+    - `new_node_id: str`
+    - `first_edge_id: str`
+    - `second_edge_id: str`
+    - `clamped_alpha: float`
+  - `@dataclass(frozen=True, slots=True) class EdgeBendComparison`
+    - `edge_id: str`
+    - `bends_2d: int`
+    - `installed_elbows_90: int`
+    - `discrepancy: int`
+- **Funkcje:**
+  - `def split_edge_with_node(zone: ProjectZoneSI, edge_id: str, *, alpha: float=0.5, new_node_id: str | None=None, first_edge_id: str | None=None, second_edge_id: str | None=None, new_node_role: NodeRole=NodeRole.JUNCTION, new_node_label: str='', min_segment_length_m: float=DEFAULT_MIN_SEGMENT_LENGTH_M, grid_step: float | None=DEFAULT_GRID_STEP) -> EdgeSplitResult`
+  - `def move_nodes(zone: ProjectZoneSI, node_ids: Collection[str], dx: float, dy: float, *, snap_to_grid: bool=False, grid_step: float=DEFAULT_GRID_STEP) -> ProjectZoneSI`
+  - `def delete_elements(zone: ProjectZoneSI, *, node_ids: Collection[str]=(), edge_ids: Collection[str]=()) -> ProjectZoneSI`
+  - `def compare_edge_bends_to_elbows(zone: ProjectZoneSI, edge_id: str, *, elbow_fitting_ids: Collection[str] | None=None, grid_step: float | None=DEFAULT_GRID_STEP) -> EdgeBendComparison`
+  - `def sync_edge_elbows_to_bends(zone: ProjectZoneSI, edge_id: str, elbow_snapshot: FittingSnapshotSI, *, grid_step: float | None=DEFAULT_GRID_STEP) -> ProjectZoneSI`
+  - `def auto_layout_zone_tree(zone: ProjectZoneSI, *, layer_spacing: float=DEFAULT_LAYOUT_LAYER_SPACING, branch_spacing: float=DEFAULT_LAYOUT_BRANCH_SPACING, grid_step: float=DEFAULT_GRID_STEP, origin: CanvasPoint2D=_DEFAULT_LAYOUT_ORIGIN, only_missing_positions: bool=False) -> ProjectZoneSI`
+
+### `src/coolnet/ui/session_controller.py`
+Headless document session controller for CoolNet UI.
+- **Importy wewnętrzne:** `coolnet.project.history`, `coolnet.project.models`, `coolnet.project.persistence`, `coolnet.project.runner`, `coolnet.ui.calc_coordinator`, `coolnet.ui.unit_presenter`
+- **Stałe:**
+  - `DEFAULT_AUTOSAVE_INTERVAL_S: Final[float] = 60.0`
+- **Klasy:**
+  - `class SessionControllerError(ValueError)`
+  - `class RecoveryChoice(StrEnum)`
+    - `OPEN_MAIN = 'open_main'`
+    - `RESTORE_AUTOSAVE = 'restore_autosave'`
+    - `DISCARD_AUTOSAVE_AND_OPEN_MAIN = 'discard_autosave_and_open_main'`
+  - `@dataclass(frozen=True, slots=True) class OpenRecoveryInfo`
+    - `project_path: Path`
+    - `autosave_path: Path`
+    - `has_autosave: bool`
+    - `autosave_is_newer: bool`
+  - `@dataclass(frozen=True, slots=True) class SessionSelectionState`
+    - `active_zone_id: str | None = None`
+    - `selected_node_ids: tuple[str, ...] = ()`
+    - `selected_edge_ids: tuple[str, ...] = ()`
+    - `focused_field: str | None = None`
+  - `@dataclass(frozen=True, slots=True) class DiagnosticNavigationTarget`
+    - `zone_id: str`
+    - `target_kind: DiagnosticTargetKind`
+    - `target_id: str | None`
+    - `field_name: str`
+    - `selection: SessionSelectionState`
+  - `class ProjectSessionController`
+    - `def __init__(self, initial_project: CoolNetProjectSI | None=None, *, project_path: Path | str | None=None, max_history_depth: int=DEFAULT_HISTORY_MAX_DEPTH, debounce_s: float=DEFAULT_DEBOUNCE_S, zone_evaluator: Callable[[ProjectZoneSI], ZoneCalculationReportSI]=evaluate_project_zone_si, on_snapshot: Callable[[CoordinatorSnapshot], None] | None=None, auto_calculate_on_init: bool=True) -> None`
+    - `@property def project(self) -> CoolNetProjectSI`
+    - `@property def project_path(self) -> Path | None`
+    - `@property def revision_id(self) -> int`
+    - `@property def is_dirty(self) -> bool`
+    - `@property def can_undo(self) -> bool`
+    - `@property def can_redo(self) -> bool`
+    - `@property def undo_entries(self) -> tuple[HistoryEntry, ...]`
+    - `@property def redo_entries(self) -> tuple[HistoryEntry, ...]`
+    - `@property def selection(self) -> SessionSelectionState`
+    - `@property def active_zone_id(self) -> str | None`
+    - `@property def coordinator(self) -> CalculationCoordinator`
+    - `@property def last_autosave_revision_id(self) -> int | None`
+    - `def apply_project_edit(self, operation: Callable[[CoolNetProjectSI], CoolNetProjectSI], description: str, *, immediate_calc: bool=False) -> CoolNetProjectSI`
+    - `def apply_zone_edit(self, zone_id: str, operation: Callable[[ProjectZoneSI], ProjectZoneSI], description: str, *, immediate_calc: bool=False) -> CoolNetProjectSI`
+    - `def update_display_preferences(self, new_preferences: DisplayPreferencesSI, *, description: str='Change display preferences') -> CoolNetProjectSI`
+    - `@contextmanager def transaction(self, description: str) -> Iterator[None]`
+    - `def undo(self, *, immediate_calc: bool=False) -> CoolNetProjectSI`
+    - `def redo(self, *, immediate_calc: bool=False) -> CoolNetProjectSI`
+    - `def set_active_zone(self, zone_id: str | None) -> SessionSelectionState`
+    - `def set_selection(self, *, node_ids: Sequence[str]=(), edge_ids: Sequence[str]=(), focused_field: str | None=None) -> SessionSelectionState`
+    - `def navigate_to_diagnostic(self, entry: DiagnosticCenterEntry) -> DiagnosticNavigationTarget`
+    - `def calc_snapshot(self) -> CoordinatorSnapshot`
+    - `def wait_for_calculations(self, timeout: float | None=5.0) -> CoordinatorSnapshot`
+    - `def build_zone_presentation_view(self, zone_id: str | None=None) -> ZonePresentationView`
+    - `def new_project(self, project: CoolNetProjectSI | None=None, *, immediate_calc: bool=True) -> CoolNetProjectSI`
+    - `def open_project(self, path: Path | str, *, recovery_choice: RecoveryChoice=RecoveryChoice.OPEN_MAIN, immediate_calc: bool=True) -> CoolNetProjectSI`
+    - `def save(self) -> Path`
+    - `def save_as(self, path: Path | str) -> Path`
+    - `def run_autosave_if_needed(self) -> Path | None`
+    - `def close(self, *, discard_unsaved: bool=False) -> None`
+- **Funkcje:**
+  - `def inspect_project_recovery(path: Path | str) -> OpenRecoveryInfo`
 
 ### `src/coolnet/ui/unit_presenter.py`
 Headless presentation and bidirectional on-the-fly unit adapter for CoolNet UI.
