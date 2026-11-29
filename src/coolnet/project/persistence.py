@@ -644,6 +644,7 @@ def _node_to_dict(node: ProjectNodeSI) -> dict[str, Any]:
         "label": node.label,
         "elevation_m": None if node.elevation_m is None else float(node.elevation_m),
         "canvas_pos": None if node.canvas_pos is None else _canvas_point_to_dict(node.canvas_pos),
+        "symbol_kind": node.symbol_kind,
     }
 
 
@@ -666,6 +667,12 @@ def _node_from_dict(raw: Any, field_path: str) -> ProjectNodeSI:
         if raw_canvas is None
         else _canvas_point_from_dict(raw_canvas, f"{field_path}.canvas_pos")
     )
+    symbol_kind = _optional_str(mapping.get("symbol_kind"), f"{field_path}.symbol_kind")
+    if symbol_kind is not None and not symbol_kind.strip():
+        raise ProjectPersistenceError(
+            "Node symbol_kind must be a non-empty string.",
+            field_path=f"{field_path}.symbol_kind",
+        )
     try:
         return ProjectNodeSI(
             node_id=node_id,
@@ -673,6 +680,7 @@ def _node_from_dict(raw: Any, field_path: str) -> ProjectNodeSI:
             label=label,
             elevation_m=elevation_m,
             canvas_pos=canvas_pos,
+            symbol_kind=symbol_kind,
         )
     except (ProjectModelError, TypeError, ValueError) as exc:
         raise ProjectPersistenceError(str(exc), field_path=field_path) from exc
@@ -693,6 +701,9 @@ def _edge_to_dict(edge: ProjectEdgeSI) -> dict[str, Any]:
         "zeta_extra": float(edge.zeta_extra),
         "ambient_heat_w": float(edge.ambient_heat_w),
         "waypoints": [_canvas_point_to_dict(point) for point in edge.waypoints],
+        "label_offset": (
+            None if edge.label_offset is None else _canvas_point_to_dict(edge.label_offset)
+        ),
     }
 
 
@@ -759,6 +770,12 @@ def _edge_from_dict(raw: Any, field_path: str) -> ProjectEdgeSI:
         _canvas_point_from_dict(item, f"{field_path}.waypoints[{idx}]")
         for idx, item in enumerate(raw_waypoints)
     )
+    raw_label_offset = mapping.get("label_offset")
+    label_offset = (
+        None
+        if raw_label_offset is None
+        else _canvas_point_from_dict(raw_label_offset, f"{field_path}.label_offset")
+    )
     try:
         return ProjectEdgeSI(
             edge_id=edge_id,
@@ -772,6 +789,7 @@ def _edge_from_dict(raw: Any, field_path: str) -> ProjectEdgeSI:
             zeta_extra=zeta_extra,
             ambient_heat_w=ambient_heat_w,
             waypoints=waypoints,
+            label_offset=label_offset,
         )
     except (ProjectModelError, TypeError, ValueError) as exc:
         raise ProjectPersistenceError(str(exc), field_path=field_path) from exc

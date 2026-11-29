@@ -178,6 +178,11 @@ def infer_node_symbol_kind(
     zone_type: PipelineZone,
 ) -> SchematicSymbolKind:
     """Infer schematic symbol from node ID/label prefixes or role+zone fallback."""
+    if node.symbol_kind is not None:
+        try:
+            return SchematicSymbolKind(node.symbol_kind)
+        except ValueError:
+            pass
     tokens = f"{node.node_id} {node.label}".upper().replace("_", "-")
     parts = [p for chunk in tokens.split() for p in chunk.split("-") if p]
     for part in parts:
@@ -654,6 +659,7 @@ def insert_palette_node(
         label=resolved_label,
         elevation_m=elevation_m,
         canvas_pos=position,
+        symbol_kind=sym.value,
     )
     return upsert_zone_node(zone, node), node
 
@@ -762,6 +768,7 @@ def duplicate_zone_node(
         label=new_label,
         elevation_m=orig.elevation_m,
         canvas_pos=new_pos,
+        symbol_kind=orig.symbol_kind,
     )
     return upsert_zone_node(zone, dup), dup
 

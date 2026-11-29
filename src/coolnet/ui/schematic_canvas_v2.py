@@ -22,6 +22,7 @@ from coolnet.project.models import (
     ProjectEdgeSI,
     ProjectNodeSI,
     ProjectZoneSI,
+    upsert_zone_edge,
     upsert_zone_node,
 )
 from coolnet.ui.canvas_geometry import (
@@ -241,6 +242,7 @@ class SchematicCanvasV2(ttk.Frame):
         self._drag_preview_positions: dict[str, CanvasPoint2D] = {}
         self._drag_label_edge_id: str | None = None
         self._drag_label_init_offset = CanvasPoint2D(0.0, 0.0)
+        self._drag_label_preview_offset: CanvasPoint2D | None = None
 
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
@@ -434,18 +436,67 @@ class SchematicCanvasV2(ttk.Frame):
         return self._camera
 
     def get_label_offset(self, edge_id: str) -> CanvasPoint2D:
+        if (
+            self._drag_kind == "label"
+            and self._drag_label_edge_id == edge_id
+            and self._drag_label_preview_offset is not None
+        ):
+            return self._drag_label_preview_offset
+        zone = self._get_active_zone()
+        if zone is not None:
+            for edge in zone.edges:
+                if edge.edge_id == edge_id and edge.label_offset is not None:
+                    return edge.label_offset
         return self._label_offsets.get(edge_id, CanvasPoint2D(0.0, 0.0))
+
+    def _commit_edge_label_offset(
+        self,
+        zone: ProjectZoneSI,
+        edge_id: str,
+        offset_px: CanvasPoint2D,
+    ) -> bool:
+        target = next((e for e in zone.edges if e.edge_id == edge_id), None)
+        if target is None:
+            return False
+        if target.label_offset == offset_px:
+            self._label_offsets.pop(edge_id, None)
+            return False
+
+        def _offset_op(z: ProjectZoneSI) -> ProjectZoneSI:
+            cur = z.get_edge(edge_id)
+            return upsert_zone_edge(z, dataclasses.replace(cur, label_offset=offset_px))
+
+        self._session.apply_zone_edit(
+            zone.zone_id,
+            _offset_op,
+            f"Przesuniecie etykiety {edge_id}",
+        )
+        self._label_offsets.pop(edge_id, None)
+        self._notify_mutated()
+        return True
 
     def set_label_offset(self, edge_id: str, offset_px: CanvasPoint2D) -> None:
         if not edge_id:
             raise SchematicCanvasV2Error("Identyfikator edge_id nie moze byc pusty.")
         ox = _require_finite(offset_px.x, "offset_px.x")
         oy = _require_finite(offset_px.y, "offset_px.y")
-        self._label_offsets[str(edge_id)] = CanvasPoint2D(ox, oy)
+        eid = str(edge_id)
+        pt = CanvasPoint2D(ox, oy)
+        zone = self._get_active_zone()
+        if zone is not None and any(e.edge_id == eid for e in zone.edges):
+            self._commit_edge_label_offset(zone, eid, pt)
+        else:
+            self._label_offsets[eid] = pt
         self.redraw()
 
     def export_label_offsets(self) -> dict[str, CanvasPoint2D]:
-        return dict(self._label_offsets)
+        exported = dict(self._label_offsets)
+        zone = self._get_active_zone()
+        if zone is not None:
+            for edge in zone.edges:
+                if edge.label_offset is not None:
+                    exported[edge.edge_id] = edge.label_offset
+        return exported
 
     def load_label_offsets(self, offsets: Mapping[str, CanvasPoint2D]) -> None:
         cleaned: dict[str, CanvasPoint2D] = {}
@@ -455,7 +506,33 @@ class SchematicCanvasV2(ttk.Frame):
             ox = _require_finite(pt.x, "offset.x")
             oy = _require_finite(pt.y, "offset.y")
             cleaned[str(edge_id)] = CanvasPoint2D(ox, oy)
-        self._label_offsets = cleaned
+        zone = self._get_active_zone()
+        if zone is not None:
+            zone_edge_ids = {e.edge_id for e in zone.edges}
+            if any(e.label_offset != cleaned.get(e.edge_id) for e in zone.edges):
+
+                def _load_offsets_op(z: ProjectZoneSI) -> ProjectZoneSI:
+                    out = z
+                    for edge in z.edges:
+                        desired = cleaned.get(edge.edge_id)
+                        if edge.label_offset != desired:
+                            out = upsert_zone_edge(
+                                out,
+                                dataclasses.replace(edge, label_offset=desired),
+                            )
+                    return out
+
+                self._session.apply_zone_edit(
+                    zone.zone_id,
+                    _load_offsets_op,
+                    "Wczytanie offsetow etykiet",
+                )
+                self._notify_mutated()
+            self._label_offsets = {
+                k: v for k, v in cleaned.items() if k not in zone_edge_ids
+            }
+        else:
+            self._label_offsets = cleaned
         self.redraw()
 
     def hit_test_direct(self, x_px: float, y_px: float) -> HitTestResult:
@@ -662,7 +739,7 @@ class SchematicCanvasV2(ttk.Frame):
             self._is_dragging = True
             dx_px = sx - self._drag_start_screen.x
             dy_px = sy - self._drag_start_screen.y
-            self._label_offsets[self._drag_label_edge_id] = CanvasPoint2D(
+            self._drag_label_preview_offset = CanvasPoint2D(
                 self._drag_label_init_offset.x + dx_px,
                 self._drag_label_init_offset.y + dy_px,
             )
@@ -714,6 +791,23 @@ class SchematicCanvasV2(ttk.Frame):
                 self._session.apply_zone_edit(zone.zone_id, _move_op, "Przesuniecie wezla")
                 self._fallback_positions.clear()
                 self._notify_mutated()
+            self.redraw()
+            return
+
+        if self._drag_kind == "label" and self._drag_label_edge_id is not None:
+            edge_id = self._drag_label_edge_id
+            dx_px = sx - self._drag_start_screen.x
+            dy_px = sy - self._drag_start_screen.y
+            new_offset = CanvasPoint2D(
+                self._drag_label_init_offset.x + dx_px,
+                self._drag_label_init_offset.y + dy_px,
+            )
+            self._reset_drag_state()
+            if abs(dx_px) > 1e-9 or abs(dy_px) > 1e-9:
+                if zone is not None and any(e.edge_id == edge_id for e in zone.edges):
+                    self._commit_edge_label_offset(zone, edge_id, new_offset)
+                else:
+                    self._label_offsets[edge_id] = new_offset
             self.redraw()
             return
 
@@ -1581,6 +1675,7 @@ class SchematicCanvasV2(ttk.Frame):
         self._drag_origin_positions.clear()
         self._drag_preview_positions.clear()
         self._drag_label_edge_id = None
+        self._drag_label_preview_offset = None
 
     @staticmethod
     def _ignore(_val: object) -> None:

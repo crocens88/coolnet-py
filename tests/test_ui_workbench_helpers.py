@@ -23,6 +23,7 @@ from coolnet.core.thermo import PhaseRegion, SaturationReference
 from coolnet.project.models import (
     CanvasPoint2D,
     CoolNetProjectSI,
+    ProjectNodeSI,
     ProjectZoneSI,
     upsert_zone_edge,
 )
@@ -482,3 +483,43 @@ def test_thermo_calculators_r134a_and_r448a() -> None:
 
     with pytest.raises(WorkbenchHelperError):
         evaluate_fluid_point_si("R134a", 350_000.0, t_k=300.0, superheat_k=5.0)
+
+
+def test_insert_infer_and_duplicate_node_preserve_symbol_kind() -> None:
+    empty_zone = ProjectZoneSI(
+        zone_id="z_sym",
+        name="Suction",
+        zone_type=PipelineZone.SUCTION,
+        fluid_name="R449A",
+    )
+    zone1, valve_node = insert_palette_node(
+        empty_zone,
+        SchematicSymbolKind.VALVE,
+        CanvasPoint2D(100.0, 150.0),
+        node_id="N-CUSTOM",
+        label="Element X",
+    )
+    assert valve_node.symbol_kind == "valve"
+    assert infer_node_symbol_kind(valve_node, PipelineZone.SUCTION) == SchematicSymbolKind.VALVE
+
+    overridden_role_node = replace(valve_node, role=NodeRole.SOURCE)
+    assert (
+        infer_node_symbol_kind(overridden_role_node, PipelineZone.SUCTION)
+        == SchematicSymbolKind.VALVE
+    )
+
+    unknown_sym_node = ProjectNodeSI(
+        node_id="EVAP-9",
+        role=NodeRole.SOURCE,
+        label="Chamber",
+        symbol_kind="unknown_custom_symbol",
+    )
+    assert (
+        infer_node_symbol_kind(unknown_sym_node, PipelineZone.SUCTION)
+        == SchematicSymbolKind.EVAPORATOR
+    )
+
+    zone2, dup_node = duplicate_zone_node(zone1, "N-CUSTOM")
+    assert dup_node.symbol_kind == "valve"
+    assert dup_node.node_id.startswith("VALV-")
+    assert infer_node_symbol_kind(dup_node, zone2.zone_type) == SchematicSymbolKind.VALVE

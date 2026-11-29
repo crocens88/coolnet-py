@@ -460,3 +460,54 @@ def test_property_monotonic_published_revisions_and_final_consistency(
             )
     finally:
         coord.shutdown()
+
+
+def test_zone_physics_signature_ignores_symbol_kind_and_label_offset() -> None:
+    base_project = create_project_from_template_si(ProjectTemplateId.DX_SUCTION_BRANCHED)
+    base_zone = base_project.zones[0]
+    updated_nodes = tuple(
+        replace(
+            node,
+            canvas_pos=CanvasPoint2D(x=120.0, y=80.0),
+            symbol_kind="valve" if idx == 0 else "compressor",
+        )
+        for idx, node in enumerate(base_zone.nodes)
+    )
+    updated_edges = tuple(
+        replace(
+            edge,
+            waypoints=(CanvasPoint2D(x=50.0, y=60.0),),
+            label_offset=CanvasPoint2D(x=32.0, y=-14.5),
+        )
+        for edge in base_zone.edges
+    )
+    ui_edited_zone = replace(base_zone, nodes=updated_nodes, edges=updated_edges)
+
+    assert zone_physics_signature(ui_edited_zone) == zone_physics_signature(base_zone)
+
+    eval_calls = 0
+
+    def counting_evaluator(zone: ProjectZoneSI) -> ZoneCalculationReportSI:
+        nonlocal eval_calls
+        eval_calls += 1
+        return ZoneCalculationReportSI(
+            zone_id=zone.zone_id,
+            zone_name=zone.name,
+            zone_type=zone.zone_type,
+            status=ZoneRunStatus.SOLVED,
+        )
+
+    coord = CalculationCoordinator(debounce_s=0.15, zone_evaluator=counting_evaluator)
+    try:
+        coord.submit(1, base_project, immediate=True)
+        snap1 = coord.wait_until_idle(timeout=5.0)
+        assert snap1.state == CoordinatorState.UP_TO_DATE
+        assert eval_calls == 1
+
+        edited_project = replace_project_zone(base_project, ui_edited_zone)
+        snap2 = coord.submit(2, edited_project, immediate=False)
+        assert snap2.state == CoordinatorState.UP_TO_DATE
+        assert snap2.result_revision_id == 2
+        assert eval_calls == 1
+    finally:
+        coord.shutdown()

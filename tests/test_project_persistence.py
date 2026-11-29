@@ -40,9 +40,11 @@ from coolnet.project.models import (
     DisplayPreferencesSI,
     ProjectEdgeSI,
     ProjectMetadataSI,
+    ProjectModelError,
     ProjectNodeSI,
     ProjectZoneSI,
     ZoneCalculationConfigSI,
+    validate_zone_document_si,
 )
 from coolnet.project.persistence import (
     AUTOSAVE_SUFFIX,
@@ -541,6 +543,14 @@ def _project_zone_strategy(draw: st.DrawFn, zone_idx: int) -> ProjectZoneSI:
                 label=f"Node {n_idx}",
                 elevation_m=draw(st.one_of(st.none(), _clean_float(-50.0, 50.0))),
                 canvas_pos=draw(st.one_of(st.none(), _canvas_point_strategy())),
+                symbol_kind=draw(
+                    st.one_of(
+                        st.none(),
+                        st.sampled_from(
+                            ["evaporator", "compressor", "condenser", "tee", "valve"]
+                        ),
+                    )
+                ),
             )
         )
 
@@ -576,6 +586,7 @@ def _project_zone_strategy(draw: st.DrawFn, zone_idx: int) -> ProjectZoneSI:
                     zeta_extra=draw(_clean_float(0.0, 15.0)),
                     ambient_heat_w=draw(_clean_float(-500.0, 500.0)),
                     waypoints=waypoints,
+                    label_offset=draw(st.one_of(st.none(), _canvas_point_strategy())),
                 )
             )
 
@@ -678,3 +689,129 @@ def test_hypothesis_deterministic_json_serialization(project: CoolNetProjectSI) 
     first_json = project_to_json(project)
     second_json = project_to_json(project_from_json(first_json))
     assert second_json == first_json
+
+
+def _build_ui_metadata_sample_project() -> CoolNetProjectSI:
+    n_src = ProjectNodeSI(
+        node_id="N1",
+        role=NodeRole.SOURCE,
+        label="Evap 1",
+        canvas_pos=CanvasPoint2D(x=10.0, y=20.0),
+        symbol_kind="evaporator",
+    )
+    n_mid = ProjectNodeSI(
+        node_id="N2",
+        role=NodeRole.THROUGH,
+        label="Inline valve",
+        canvas_pos=CanvasPoint2D(x=110.0, y=20.0),
+        symbol_kind="valve",
+    )
+    n_snk = ProjectNodeSI(
+        node_id="N3",
+        role=NodeRole.SINK,
+        label="Compressor",
+    )
+    e1 = ProjectEdgeSI(
+        edge_id="E1",
+        source_node_id="N1",
+        target_node_id="N2",
+        pipe=_sample_pipe("cu_22"),
+        length_m=6.0,
+        label_offset=CanvasPoint2D(x=24.5, y=-18.25),
+    )
+    e2 = ProjectEdgeSI(
+        edge_id="E2",
+        source_node_id="N2",
+        target_node_id="N3",
+        pipe=_sample_pipe("cu_22"),
+        length_m=4.0,
+    )
+    zone = ProjectZoneSI(
+        zone_id="Z1",
+        name="Suction",
+        zone_type=PipelineZone.SUCTION,
+        fluid_name="R449A",
+        nodes=(n_src, n_mid, n_snk),
+        edges=(e1, e2),
+    )
+    meta = ProjectMetadataSI(
+        project_id="proj-ui-meta",
+        name="UI Metadata Test",
+        created_at_utc="2026-01-10T08:00:00Z",
+        updated_at_utc="2026-01-10T08:00:00Z",
+    )
+    return CoolNetProjectSI(metadata=meta, zones=(zone,))
+
+
+def test_ui_layout_metadata_roundtrip_and_legacy_v1_compat(tmp_path: Path) -> None:
+    project = _build_ui_metadata_sample_project()
+    payload = project_to_dict(project)
+    assert payload["schema_version"] == 1
+    assert payload["zones"][0]["nodes"][0]["symbol_kind"] == "evaporator"
+    assert payload["zones"][0]["nodes"][1]["symbol_kind"] == "valve"
+    assert payload["zones"][0]["nodes"][2]["symbol_kind"] is None
+    assert payload["zones"][0]["edges"][0]["label_offset"] == {"x": 24.5, "y": -18.25}
+    assert payload["zones"][0]["edges"][1]["label_offset"] is None
+
+    file_path = tmp_path / "ui_meta.coolnet.json"
+    save_project_file(project, file_path)
+    reloaded = load_project_file(file_path)
+    assert reloaded == project
+
+    legacy_payload = copy.deepcopy(payload)
+    for node_dict in legacy_payload["zones"][0]["nodes"]:
+        node_dict.pop("symbol_kind", None)
+    for edge_dict in legacy_payload["zones"][0]["edges"]:
+        edge_dict.pop("label_offset", None)
+
+    legacy_loaded = project_from_json(json.dumps(legacy_payload))
+    z_legacy = legacy_loaded.zones[0]
+    assert all(n.symbol_kind is None for n in z_legacy.nodes)
+    assert all(e.label_offset is None for e in z_legacy.edges)
+
+
+def test_malformed_symbol_kind_and_label_offset_validation() -> None:
+    base_payload = project_to_dict(_build_ui_metadata_sample_project())
+
+    for bad_offset in (
+        "10,20",
+        [10.0, 20.0],
+        {"x": 10.0},
+        {"x": "bad", "y": 5.0},
+        {"x": True, "y": 5.0},
+        {"x": float("inf"), "y": 5.0},
+    ):
+        broken = copy.deepcopy(base_payload)
+        broken["zones"][0]["edges"][0]["label_offset"] = bad_offset
+        with pytest.raises(ProjectPersistenceError) as exc_info:
+            project_from_dict(broken)
+        assert exc_info.value.field_path is not None
+        assert exc_info.value.field_path.startswith("zones[0].edges[0].label_offset")
+
+    for bad_symbol in (123, "", "   "):
+        broken_sym = copy.deepcopy(base_payload)
+        broken_sym["zones"][0]["nodes"][0]["symbol_kind"] = bad_symbol
+        with pytest.raises(ProjectPersistenceError) as sym_exc:
+            project_from_dict(broken_sym)
+        assert sym_exc.value.field_path == "zones[0].nodes[0].symbol_kind"
+
+    with pytest.raises(ProjectModelError):
+        ProjectNodeSI(node_id="BAD", role=NodeRole.SOURCE, symbol_kind="   ")
+
+    with pytest.raises(ProjectModelError):
+        ProjectEdgeSI(
+            edge_id="BAD_E",
+            source_node_id="N1",
+            target_node_id="N2",
+            pipe=_sample_pipe("cu_22"),
+            length_m=2.0,
+            label_offset="invalid",  # type: ignore[arg-type]
+        )
+
+    valid_zone = _build_ui_metadata_sample_project().zones[0]
+    mut_node = copy.copy(valid_zone.nodes[0])
+    object.__setattr__(mut_node, "symbol_kind", "  ")
+    mut_zone = copy.copy(valid_zone)
+    object.__setattr__(mut_zone, "nodes", (mut_node, *valid_zone.nodes[1:]))
+    with pytest.raises(ProjectModelError):
+        validate_zone_document_si(mut_zone)

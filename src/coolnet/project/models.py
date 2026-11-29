@@ -183,6 +183,7 @@ class ProjectNodeSI:
     label: str = ""
     elevation_m: float | None = None
     canvas_pos: CanvasPoint2D | None = None
+    symbol_kind: str | None = None
 
     def __post_init__(self) -> None:
         issues: list[ValidationIssue] = []
@@ -195,6 +196,8 @@ class ProjectNodeSI:
             _req_real(self.elevation_m, "elevation_m", issues)
         if self.canvas_pos is not None and not isinstance(self.canvas_pos, CanvasPoint2D):
             issues.append(_issue("INVALID_CANVAS_POS", "canvas_pos", "Wymagany CanvasPoint2D."))
+        if self.symbol_kind is not None:
+            _req_str(self.symbol_kind, "symbol_kind", issues)
         if issues:
             raise ProjectModelError(issues)
 
@@ -214,6 +217,7 @@ class ProjectEdgeSI:
     zeta_extra: float = 0.0
     ambient_heat_w: float = 0.0
     waypoints: tuple[CanvasPoint2D, ...] = ()
+    label_offset: CanvasPoint2D | None = None
 
     def __post_init__(self) -> None:
         issues: list[ValidationIssue] = []
@@ -263,6 +267,18 @@ class ProjectEdgeSI:
             issues.append(
                 _issue("INVALID_WAYPOINTS", "waypoints", "Wymagane punkty CanvasPoint2D.")
             )
+        if self.label_offset is not None:
+            if not isinstance(self.label_offset, CanvasPoint2D):
+                issues.append(
+                    _issue(
+                        "INVALID_LABEL_OFFSET",
+                        "label_offset",
+                        "Expected CanvasPoint2D.",
+                    )
+                )
+            else:
+                _req_real(self.label_offset.x, "label_offset.x", issues)
+                _req_real(self.label_offset.y, "label_offset.y", issues)
         if issues:
             raise ProjectModelError(issues)
 
@@ -454,10 +470,13 @@ def validate_zone_document_si(zone: ProjectZoneSI) -> None:
         for node in zone.nodes:
             if not isinstance(node, ProjectNodeSI):
                 issues.append(_issue("INVALID_NODE", "nodes", "Wymagany ProjectNodeSI."))
-            elif node.node_id in node_ids:
-                issues.append(_issue("DUPLICATE_NODE_ID", "nodes", node.node_id))
             else:
-                node_ids.add(node.node_id)
+                if node.node_id in node_ids:
+                    issues.append(_issue("DUPLICATE_NODE_ID", "nodes", node.node_id))
+                else:
+                    node_ids.add(node.node_id)
+                if node.symbol_kind is not None:
+                    _req_str(node.symbol_kind, f"nodes[{node.node_id}].symbol_kind", issues)
     edge_ids: set[str] = set()
     if not isinstance(zone.edges, tuple):
         issues.append(_issue("INVALID_EDGES", "edges", "Wymagana krotka krawędzi."))
@@ -474,6 +493,26 @@ def validate_zone_document_si(zone: ProjectZoneSI) -> None:
                 issues.append(_issue("DANGLING_SOURCE_NODE", "edges", edge.source_node_id))
             if edge.target_node_id not in node_ids:
                 issues.append(_issue("DANGLING_TARGET_NODE", "edges", edge.target_node_id))
+            if edge.label_offset is not None:
+                if not isinstance(edge.label_offset, CanvasPoint2D):
+                    issues.append(
+                        _issue(
+                            "INVALID_LABEL_OFFSET",
+                            f"edges[{edge.edge_id}].label_offset",
+                            "Expected CanvasPoint2D.",
+                        )
+                    )
+                else:
+                    _req_real(
+                        edge.label_offset.x,
+                        f"edges[{edge.edge_id}].label_offset.x",
+                        issues,
+                    )
+                    _req_real(
+                        edge.label_offset.y,
+                        f"edges[{edge.edge_id}].label_offset.y",
+                        issues,
+                    )
     if not isinstance(zone.calculation, ZoneCalculationConfigSI):
         issues.append(_issue("INVALID_CALC", "calculation", "Wymagany ZoneCalculationConfigSI."))
     else:

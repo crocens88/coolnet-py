@@ -68,8 +68,12 @@ class CoordinatorSnapshot:
 
 def zone_physics_signature(zone: ProjectZoneSI) -> ProjectZoneSI:
     """Return a normalized zone copy stripped of 2D canvas geometry for cache keying."""
-    normalized_nodes = tuple(replace(node, canvas_pos=None) for node in zone.nodes)
-    normalized_edges = tuple(replace(edge, waypoints=()) for edge in zone.edges)
+    normalized_nodes = tuple(
+        replace(node, canvas_pos=None, symbol_kind=None) for node in zone.nodes
+    )
+    normalized_edges = tuple(
+        replace(edge, waypoints=(), label_offset=None) for edge in zone.edges
+    )
     return replace(zone, nodes=normalized_nodes, edges=normalized_edges)
 
 

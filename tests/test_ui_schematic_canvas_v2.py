@@ -17,8 +17,10 @@ import pytest
 from coolnet.catalog.repository import CatalogRepository
 from coolnet.core.network_topology import NodeRole
 from coolnet.project.models import CanvasPoint2D, ProjectZoneSI
+from coolnet.project.persistence import load_project_file, save_project_file
 from coolnet.project.runner import ZoneRunStatus
 from coolnet.project.templates import ProjectTemplateId, create_project_from_template_si
+from coolnet.ui.calc_coordinator import CoordinatorState
 from coolnet.ui.canvas_geometry import HitTargetKind, world_to_screen
 from coolnet.ui.schematic_canvas_v2 import (
     ColorSchemeMode,
@@ -32,6 +34,7 @@ from coolnet.ui.unit_presenter import VisualDiagnosticLevel
 from coolnet.ui.workbench_helpers import (
     SchematicSymbolKind,
     apply_pipe_to_edge,
+    infer_node_symbol_kind,
     suggest_quick_fix_pipe,
 )
 
@@ -390,3 +393,99 @@ def test_split_reverse_duplicate_delete_and_auto_layout(tk_root: tk.Tk) -> None:
         widget.destroy()
     finally:
         session.close()
+
+
+def test_symbol_kind_and_label_offset_persist_roundtrip_and_undo(
+    tk_root: tk.Tk,
+    tmp_path: Path,
+) -> None:
+    repo = CatalogRepository()
+    project = create_project_from_template_si(ProjectTemplateId.DX_SUCTION_BRANCHED, repo=repo)
+    session = ProjectSessionController(project)
+    try:
+        widget = SchematicCanvasV2(tk_root, session, repo, width=840, height=600)
+        widget.ensure_active_zone_positions(record_history=True)
+        widget.fit_to_zone()
+
+        deadline = time.monotonic() + 5.0
+        while (
+            session.calc_snapshot().state != CoordinatorState.UP_TO_DATE
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.01)
+        assert session.calc_snapshot().state == CoordinatorState.UP_TO_DATE
+        widget.redraw()
+
+        edge0_id = _active_zone(session).edges[0].edge_id
+        lbl_items = widget.canvas.find_withtag(f"edge_label:{edge0_id}")
+        assert lbl_items
+        coords = widget.canvas.coords(lbl_items[0])
+        lbl_cx = 0.5 * (coords[0] + coords[2])
+        lbl_cy = 0.5 * (coords[1] + coords[3])
+
+        rev_before_drag = session.calc_snapshot().latest_revision_id
+        hit = widget.handle_pointer_down(lbl_cx, lbl_cy)
+        assert hit.kind == HitTargetKind.EDGE
+        assert hit.target_id == edge0_id
+        widget.handle_pointer_move(lbl_cx + 36.0, lbl_cy - 22.0)
+        assert widget.get_label_offset(edge0_id) == CanvasPoint2D(36.0, -22.0)
+        widget.handle_pointer_up(lbl_cx + 36.0, lbl_cy - 22.0)
+
+        snap_after_drag = session.calc_snapshot()
+        assert snap_after_drag.state == CoordinatorState.UP_TO_DATE
+        assert snap_after_drag.latest_revision_id > rev_before_drag
+        assert snap_after_drag.result_revision_id == snap_after_drag.latest_revision_id
+        assert _active_zone(session).get_edge(edge0_id).label_offset == CanvasPoint2D(36.0, -22.0)
+        assert widget.export_label_offsets()[edge0_id] == CanvasPoint2D(36.0, -22.0)
+
+        session.undo()
+        assert _active_zone(session).get_edge(edge0_id).label_offset is None
+        assert widget.get_label_offset(edge0_id) == CanvasPoint2D(0.0, 0.0)
+
+        session.redo()
+        assert _active_zone(session).get_edge(edge0_id).label_offset == CanvasPoint2D(36.0, -22.0)
+        assert widget.get_label_offset(edge0_id) == CanvasPoint2D(36.0, -22.0)
+
+        widget.set_label_offset(edge0_id, CanvasPoint2D(-18.0, 14.0))
+        assert _active_zone(session).get_edge(edge0_id).label_offset == CanvasPoint2D(-18.0, 14.0)
+        session.undo()
+        assert widget.get_label_offset(edge0_id) == CanvasPoint2D(36.0, -22.0)
+
+        before_ids = {n.node_id for n in _active_zone(session).nodes}
+        widget.set_tool_place_node(SchematicSymbolKind.VALVE)
+        widget.handle_pointer_down(120.0, 110.0)
+        widget.handle_pointer_up(120.0, 110.0)
+        valve_id = next(
+            n.node_id for n in _active_zone(session).nodes if n.node_id not in before_ids
+        )
+
+        before_ids2 = {n.node_id for n in _active_zone(session).nodes}
+        widget.set_tool_place_node(SchematicSymbolKind.COMPRESSOR)
+        widget.handle_pointer_down(220.0, 110.0)
+        widget.handle_pointer_up(220.0, 110.0)
+        comp_id = next(
+            n.node_id for n in _active_zone(session).nodes if n.node_id not in before_ids2
+        )
+
+        file_path = tmp_path / "canvas_roundtrip.coolnet.json"
+        save_project_file(session.project, file_path)
+        widget.destroy()
+    finally:
+        session.close()
+
+    reloaded_project = load_project_file(file_path)
+    session2 = ProjectSessionController(reloaded_project)
+    try:
+        widget2 = SchematicCanvasV2(tk_root, session2, repo, width=840, height=600)
+        z2 = _active_zone(session2)
+        v_node = z2.get_node(valve_id)
+        c_node = z2.get_node(comp_id)
+        assert v_node.symbol_kind == "valve"
+        assert c_node.symbol_kind == "compressor"
+        assert infer_node_symbol_kind(v_node, z2.zone_type) == SchematicSymbolKind.VALVE
+        assert infer_node_symbol_kind(c_node, z2.zone_type) == SchematicSymbolKind.COMPRESSOR
+        assert z2.get_edge(edge0_id).label_offset == CanvasPoint2D(36.0, -22.0)
+        assert widget2.get_label_offset(edge0_id) == CanvasPoint2D(36.0, -22.0)
+        widget2.destroy()
+    finally:
+        session2.close()
