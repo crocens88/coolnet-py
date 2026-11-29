@@ -7,8 +7,6 @@ from enum import StrEnum
 from functools import lru_cache
 from typing import Any
 
-from CoolProp.CoolProp import PropsSI
-
 from coolnet.catalog.losses import KV_ZETA_FACTOR_SI, crane_turbulent_friction_factor
 from coolnet.catalog.models import PipeSnapshotSI, pipe_snapshot_from_dict, pipe_snapshot_to_dict
 from coolnet.core.compliance import AccessCategory, LocationClass
@@ -33,11 +31,12 @@ from coolnet.core.thermal_insulation import (
     evaluate_pipe_insulation_si,
 )
 from coolnet.core.thermo import (
+    CP,
     FluidStateSI,
     SaturationReference,
     ThermoError,
+    _get_state,
     resolve_fluid,
-    saturation_from_pressure_si,
     saturation_from_temperature_si,
     state_from_p_subcooling_si,
     state_from_p_superheat_si,
@@ -1060,52 +1059,7 @@ def _safe_p_sat_from_temp_si(
     t_sat_k: float,
     sat_ref: SaturationReference,
 ) -> float:
-    try:
-        return saturation_from_temperature_si(fluid_name, t_sat_k, sat_ref).p_sat_pa
-    except ThermoError:
-        meta = resolve_fluid(fluid_name)
-        if not (meta.t_min_k <= t_sat_k < meta.t_crit_k):
-            raise
-
-        def _ref_t(p_pa: float) -> float:
-            sat = saturation_from_pressure_si(fluid_name, p_pa)
-            if sat_ref == SaturationReference.BUBBLE:
-                return sat.t_bubble_k
-            if sat_ref == SaturationReference.DEW:
-                return sat.t_dew_k
-            return 0.5 * (sat.t_bubble_k + sat.t_dew_k)
-
-        # FIX: CoolProp PQ_INPUTS fails near p_crit for zeotropic mixtures like R448A
-        p_hi = 0.92 * meta.p_crit_pa
-        while p_hi > 10_000.0:
-            try:
-                t_hi = _ref_t(p_hi)
-                break
-            except ThermoError:
-                p_hi *= 0.90
-        else:
-            raise
-
-        p_lo = max(500.0, 1e-4 * meta.p_crit_pa)
-        while p_lo < p_hi:
-            try:
-                t_lo = _ref_t(p_lo)
-                break
-            except ThermoError:
-                p_lo *= 2.0
-        else:
-            raise
-
-        if not (t_lo <= t_sat_k <= t_hi):
-            raise
-        lo, hi = p_lo, p_hi
-        for _ in range(60):
-            mid = 0.5 * (lo + hi)
-            if _ref_t(mid) < t_sat_k:
-                lo = mid
-            else:
-                hi = mid
-        return 0.5 * (lo + hi)
+    return saturation_from_temperature_si(fluid_name, t_sat_k, sat_ref).p_sat_pa
 
 
 def _resolve_evap_pressure_pa(
@@ -1343,14 +1297,15 @@ def resolve_compressor_discharge_state_si(
         else:
             suc_state = state_from_p_superheat_si(fluid_name, p_suc, v_comp.suction_superheat_k)
             meta = resolve_fluid(fluid_name)
-            h_is = float(
-                PropsSI("H", "P", p_dis, "S", suc_state.s_j_kg_k, meta.canonical_name)
-            )
+            # FIX: Use cached HEOS AbstractState instead of raw PropsSI to avoid .mix re-init.
+            st = _get_state(meta.canonical_name)
+            st.update(CP.PSmass_INPUTS, p_dis, suc_state.s_j_kg_k)
+            h_is = float(st.hmass())
             h_dis = suc_state.h_j_kg + (h_is - suc_state.h_j_kg) / v_comp.isentropic_efficiency
             dis_state = state_from_ph_si(fluid_name, p_dis, h_dis)
     except ThermoError as exc:
         raise ElementParamsError(f"Compressor thermodynamic calculation failed: {exc}") from exc
-    except ValueError as exc:
+    except (ValueError, RuntimeError) as exc:
         if isinstance(exc, ElementParamsError):
             raise
         raise ElementParamsError(f"CoolProp evaluation error: {exc}") from exc

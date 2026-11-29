@@ -423,7 +423,8 @@ def route_orthogonal_polyline(
     if grid_step is not None:
         _require_positive(grid_step, "grid_step")
 
-    if start.x == end.x or start.y == end.y:
+    # FIX: Align collinear shortcut with GEOM_POINT_EPS used by simplify_polyline.
+    if abs(start.x - end.x) <= GEOM_POINT_EPS or abs(start.y - end.y) <= GEOM_POINT_EPS:
         return (start, end)
 
     if (

@@ -64,7 +64,7 @@
 - src/coolnet/ui/underlay_geometry.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 50 plikow
+- tests/: 51 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -508,7 +508,6 @@ int: coolnet.project.history, coolnet.project.models, coolnet.project.persistenc
 
 ### src/coolnet/project/element_params.py
 int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.compliance, coolnet.core.cycle_balance, coolnet.core.pipe_solver, coolnet.core.secondary_fluids, coolnet.core.thermal_insulation, coolnet.core.thermo, coolnet.core.validation
-ext: CoolProp
 class ElementParamsError(ValueError)
 class NodeDeviceKind(StrEnum): NONE='none', EVAPORATOR='evaporator', COMPRESSOR='compressor', CONDENSER='condenser', JUNCTION='junction', VALVE='valve'
 class EvaporatorCapacityMode(StrEnum): COOLING_POWER='cooling_power', DIRECT_MASS_FLOW='direct_mass_flow', SECONDARY_VOLUME_FLOW='secondary_volume_flow'
@@ -570,18 +569,18 @@ class ProjectHistoryManager
   @contextmanager def transaction(self, description: str) -> Iterator[None]
 
 ### src/coolnet/project/models.py
-int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.units, coolnet.core.validation
+int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.units, coolnet.core.validation, coolnet.project.element_params
 PROJECT_FORMAT_ID: Final[str] = 'coolnet-project'
-PROJECT_SCHEMA_VERSION: Final[int] = 1
+PROJECT_SCHEMA_VERSION: Final[int] = 2
 class ProjectModelError(ValueError)
   def __init__(self, issues: list[ValidationIssue] | tuple[ValidationIssue, ...]) -> None
 dataclass CanvasPoint2D: x: float, y: float
 dataclass DisplayPreferencesSI: p_atm_pa: float = STANDARD_ATMOSPHERE_PA, pressure_unit: str = 'bar(a)', pressure_drop_unit: str = 'kPa', temperature_unit: str = '°C', temp_delta_unit: str = 'K', length_unit: str = 'm', diameter_unit: str = 'mm', mass_flow_unit: str = 'kg/h', power_unit: str = 'kW'
 dataclass ProjectMetadataSI: project_id: str, name: str, author: str = '', description: str = '', created_at_utc: str = '', updated_at_utc: str = ''
-dataclass ProjectNodeSI: node_id: str, role: NodeRole, label: str = '', elevation_m: float | None = None, canvas_pos: CanvasPoint2D | None = None, symbol_kind: str | None = None
-dataclass ProjectEdgeSI: edge_id: str, source_node_id: str, target_node_id: str, pipe: PipeSnapshotSI, length_m: float, elevation_change_m: float | None = None, fittings: tuple[InstalledFittingSI, ...] = (), area_changes: tuple[AreaChangeSpecSI, ...] = (), zeta_extra: float = 0.0, ambient_heat_w: float = 0.0, waypoints: tuple[CanvasPoint2D, ...] = (), label_offset: CanvasPoint2D | None = None
+dataclass ProjectNodeSI: node_id: str, role: NodeRole, label: str = '', elevation_m: float | None = None, canvas_pos: CanvasPoint2D | None = None, symbol_kind: str | None = None, engineering: NodeEngineeringParamsSI | None = None
+dataclass ProjectEdgeSI: edge_id: str, source_node_id: str, target_node_id: str, pipe: PipeSnapshotSI, length_m: float, elevation_change_m: float | None = None, fittings: tuple[InstalledFittingSI, ...] = (), area_changes: tuple[AreaChangeSpecSI, ...] = (), zeta_extra: float = 0.0, ambient_heat_w: float = 0.0, waypoints: tuple[CanvasPoint2D, ...] = (), label_offset: CanvasPoint2D | None = None, engineering: EdgeEngineeringParamsSI | None = None
 dataclass ZoneCalculationConfigSI: pressure_mode: NetworkPressureMode = NetworkPressureMode.CONVERGING_KNOWN_ROOT, root_pressure_pa: float | None = None, root_thermal: ThermalBoundarySpecSI | None = None, leaf_flows: tuple[LeafFlowBoundarySI, ...] = (), leaf_thermal_specs: tuple[LeafThermalBoundarySI, ...] = (), leaf_pressure_limits: tuple[LeafPressureLimitSI, ...] = (), root_check_mass_flow_kg_s: float | None = None, part_load_mode: PartLoadMode = PartLoadMode.PROPORTIONAL, zone_min_load_fraction: float = 1.0, auto_node_area_changes: bool = True, pressure_tol_pa: float = DEFAULT_NETWORK_PRESSURE_TOL_PA, enthalpy_tol_j_kg: float = DEFAULT_NETWORK_ENTHALPY_TOL_J_KG, max_iterations: int = DEFAULT_NETWORK_MAX_ITER, criteria_override: ZoneDesignCriteriaSI | None = None, zone_max_delta_t_sat_k: float | None = None
-dataclass ProjectZoneSI: zone_id: str, name: str, zone_type: PipelineZone, fluid_name: str | None = None, secondary_fluid: SecondaryFluidSpecSI | None = None, archetype_hint: TreeArchetype | None = None, nodes: tuple[ProjectNodeSI, ...] = (), edges: tuple[ProjectEdgeSI, ...] = (), calculation: ZoneCalculationConfigSI = ZoneCalculationConfigSI()
+dataclass ProjectZoneSI: zone_id: str, name: str, zone_type: PipelineZone, fluid_name: str | None = None, secondary_fluid: SecondaryFluidSpecSI | None = None, archetype_hint: TreeArchetype | None = None, nodes: tuple[ProjectNodeSI, ...] = (), edges: tuple[ProjectEdgeSI, ...] = (), calculation: ZoneCalculationConfigSI = ZoneCalculationConfigSI(), engineering: ZoneEngineeringParamsSI | None = None
   def get_node(self, node_id: str) -> ProjectNodeSI
   def get_edge(self, edge_id: str) -> ProjectEdgeSI
 dataclass CoolNetProjectSI: metadata: ProjectMetadataSI, preferences: DisplayPreferencesSI = DisplayPreferencesSI(), zones: tuple[ProjectZoneSI, ...] = ()
@@ -600,7 +599,7 @@ def replace_project_zone(project: CoolNetProjectSI, zone: ProjectZoneSI, *, now_
 def remove_project_zone(project: CoolNetProjectSI, zone_id: str, *, now_utc: str | None=None) -> CoolNetProjectSI
 
 ### src/coolnet/project/persistence.py
-int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.project.models
+int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.project.element_params, coolnet.project.models
 MIN_MIGRATABLE_SCHEMA_VERSION: Final[int] = 0
 AUTOSAVE_SUFFIX: Final[str] = '.coolnet.autosave.json'
 class ProjectPersistenceError(ValueError)
@@ -620,7 +619,7 @@ def load_autosave_file(project_path: Path | str) -> CoolNetProjectSI
 def discard_autosave_file(project_path: Path | str) -> bool
 
 ### src/coolnet/project/runner.py
-int: coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_diagnostics, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.validation, coolnet.project.models
+int: coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_diagnostics, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.two_phase, coolnet.core.validation, coolnet.project.element_params, coolnet.project.models
 class ZoneRunStatus(StrEnum): SOLVED='solved', NOT_READY='not_ready', FAILED='failed'
 dataclass ZoneCalculationReportSI: zone_id: str, zone_name: str, zone_type: PipelineZone, status: ZoneRunStatus, validated_network: ValidatedZoneNetworkSI | None = None, solution: ZoneNetworkSolverResultSI | None = None, diagnostics: ZoneNetworkDiagnosticsResultSI | None = None, issues: tuple[ValidationIssue, ...] = (), error_message: str | None = None
 dataclass ProjectCalculationReportSI: project_id: str, project_name: str, zone_reports: tuple[ZoneCalculationReportSI, ...], solved_count: int, not_ready_count: int, failed_count: int, is_all_solved: bool, is_all_diagnostics_ok: bool
@@ -642,7 +641,7 @@ def export_project_as_template_si(project: CoolNetProjectSI, *, name: str | None
 int: coolnet.ui.bom_opex, coolnet.ui.calc_coordinator, coolnet.ui.main_window, coolnet.ui.module_panels, coolnet.ui.session_controller, coolnet.ui.unit_presenter
 
 ### src/coolnet/ui/bom_opex.py
-int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.project.models, coolnet.project.runner
+int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.project.element_params, coolnet.project.models, coolnet.project.runner
 BOM_CEIL_EPS: Final[float] = 1e-12
 DIAMETER_DIFF_TOL_M: Final[float] = 1e-06
 DEFAULT_PRICE_CATALOG_REL_PATH: Final[str] = 'data/price_catalog.json'

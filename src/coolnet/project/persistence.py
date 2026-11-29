@@ -39,6 +39,15 @@ from coolnet.core.pipe_solver import SecondaryFluidSpecSI
 from coolnet.core.refrigeration_diag import PipelineZone, ZoneDesignCriteriaSI
 from coolnet.core.secondary_fluids import SecondaryFluidType
 from coolnet.core.thermo import SaturationReference
+from coolnet.project.element_params import (
+    ElementParamsError,
+    edge_engineering_params_from_dict,
+    edge_engineering_params_to_dict,
+    node_engineering_params_from_dict,
+    node_engineering_params_to_dict,
+    zone_engineering_params_from_dict,
+    zone_engineering_params_to_dict,
+)
 from coolnet.project.models import (
     PROJECT_FORMAT_ID,
     PROJECT_SCHEMA_VERSION,
@@ -645,6 +654,11 @@ def _node_to_dict(node: ProjectNodeSI) -> dict[str, Any]:
         "elevation_m": None if node.elevation_m is None else float(node.elevation_m),
         "canvas_pos": None if node.canvas_pos is None else _canvas_point_to_dict(node.canvas_pos),
         "symbol_kind": node.symbol_kind,
+        "engineering": (
+            None
+            if node.engineering is None
+            else node_engineering_params_to_dict(node.engineering)
+        ),
     }
 
 
@@ -673,6 +687,17 @@ def _node_from_dict(raw: Any, field_path: str) -> ProjectNodeSI:
             "Node symbol_kind must be a non-empty string.",
             field_path=f"{field_path}.symbol_kind",
         )
+    raw_eng = mapping.get("engineering")
+    if raw_eng is None:
+        engineering = None
+    else:
+        eng_map = _require_mapping(raw_eng, f"{field_path}.engineering")
+        try:
+            engineering = node_engineering_params_from_dict(eng_map)
+        except ElementParamsError as exc:
+            raise ProjectPersistenceError(
+                str(exc), field_path=f"{field_path}.engineering"
+            ) from exc
     try:
         return ProjectNodeSI(
             node_id=node_id,
@@ -681,6 +706,7 @@ def _node_from_dict(raw: Any, field_path: str) -> ProjectNodeSI:
             elevation_m=elevation_m,
             canvas_pos=canvas_pos,
             symbol_kind=symbol_kind,
+            engineering=engineering,
         )
     except (ProjectModelError, TypeError, ValueError) as exc:
         raise ProjectPersistenceError(str(exc), field_path=field_path) from exc
@@ -703,6 +729,11 @@ def _edge_to_dict(edge: ProjectEdgeSI) -> dict[str, Any]:
         "waypoints": [_canvas_point_to_dict(point) for point in edge.waypoints],
         "label_offset": (
             None if edge.label_offset is None else _canvas_point_to_dict(edge.label_offset)
+        ),
+        "engineering": (
+            None
+            if edge.engineering is None
+            else edge_engineering_params_to_dict(edge.engineering)
         ),
     }
 
@@ -776,6 +807,17 @@ def _edge_from_dict(raw: Any, field_path: str) -> ProjectEdgeSI:
         if raw_label_offset is None
         else _canvas_point_from_dict(raw_label_offset, f"{field_path}.label_offset")
     )
+    raw_eng = mapping.get("engineering")
+    if raw_eng is None:
+        engineering = None
+    else:
+        eng_map = _require_mapping(raw_eng, f"{field_path}.engineering")
+        try:
+            engineering = edge_engineering_params_from_dict(eng_map)
+        except ElementParamsError as exc:
+            raise ProjectPersistenceError(
+                str(exc), field_path=f"{field_path}.engineering"
+            ) from exc
     try:
         return ProjectEdgeSI(
             edge_id=edge_id,
@@ -790,6 +832,7 @@ def _edge_from_dict(raw: Any, field_path: str) -> ProjectEdgeSI:
             ambient_heat_w=ambient_heat_w,
             waypoints=waypoints,
             label_offset=label_offset,
+            engineering=engineering,
         )
     except (ProjectModelError, TypeError, ValueError) as exc:
         raise ProjectPersistenceError(str(exc), field_path=field_path) from exc
@@ -969,6 +1012,11 @@ def _zone_to_dict(zone: ProjectZoneSI) -> dict[str, Any]:
         "nodes": [_node_to_dict(node) for node in zone.nodes],
         "edges": [_edge_to_dict(edge) for edge in zone.edges],
         "calculation": _calculation_to_dict(zone.calculation),
+        "engineering": (
+            None
+            if zone.engineering is None
+            else zone_engineering_params_to_dict(zone.engineering)
+        ),
     }
 
 
@@ -1019,6 +1067,17 @@ def _zone_from_dict(raw: Any, field_path: str) -> ProjectZoneSI:
         if "calculation" in mapping
         else ZoneCalculationConfigSI()
     )
+    raw_eng = mapping.get("engineering")
+    if raw_eng is None:
+        engineering = None
+    else:
+        eng_map = _require_mapping(raw_eng, f"{field_path}.engineering")
+        try:
+            engineering = zone_engineering_params_from_dict(eng_map)
+        except ElementParamsError as exc:
+            raise ProjectPersistenceError(
+                str(exc), field_path=f"{field_path}.engineering"
+            ) from exc
     try:
         return ProjectZoneSI(
             zone_id=zone_id,
@@ -1030,6 +1089,7 @@ def _zone_from_dict(raw: Any, field_path: str) -> ProjectZoneSI:
             nodes=nodes,
             edges=edges,
             calculation=calculation,
+            engineering=engineering,
         )
     except (ProjectModelError, TypeError, ValueError) as exc:
         raise ProjectPersistenceError(str(exc), field_path=field_path) from exc
@@ -1079,12 +1139,37 @@ def migrate_project_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         if current_version == 0:
             migrated = _migrate_v0_to_v1(migrated)
             current_version = 1
+        elif current_version == 1:
+            migrated = _migrate_v1_to_v2(migrated)
+            current_version = 2
         else:
             raise UnsupportedSchemaVersionError(
                 f"No migration handler registered for schema_version {current_version}.",
                 field_path="schema_version",
             )
     return migrated
+
+
+def _migrate_v1_to_v2(data: dict[str, Any]) -> dict[str, Any]:
+    zones = data.get("zones")
+    if isinstance(zones, list):
+        for zone in zones:
+            if not isinstance(zone, dict):
+                continue
+            if "engineering" not in zone:
+                zone["engineering"] = None
+            nodes = zone.get("nodes")
+            if isinstance(nodes, list):
+                for node in nodes:
+                    if isinstance(node, dict) and "engineering" not in node:
+                        node["engineering"] = None
+            edges = zone.get("edges")
+            if isinstance(edges, list):
+                for edge in edges:
+                    if isinstance(edge, dict) and "engineering" not in edge:
+                        edge["engineering"] = None
+    data["schema_version"] = 2
+    return data
 
 
 def project_to_dict(project: CoolNetProjectSI) -> dict[str, Any]:

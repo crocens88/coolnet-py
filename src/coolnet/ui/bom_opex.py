@@ -29,6 +29,7 @@ from coolnet.core.refrigeration_diag import (
     SegmentDiagnosticsResultSI,
     evaluate_pipe_segment_diagnostics_si,
 )
+from coolnet.project.element_params import EdgeHeatGainMode
 from coolnet.project.models import CoolNetProjectSI, ProjectEdgeSI, ProjectZoneSI
 from coolnet.project.runner import (
     ProjectCalculationReportSI,
@@ -727,10 +728,17 @@ def compute_project_bom_and_cost(
                 else p.unit_volume_m3_per_m * net_len
             )
             zone_vol_m3 += vol_m3
-            ins_len = gross_len if insulated else 0.0
+            if (
+                edge.engineering is not None
+                and edge.engineering.heat_gain_mode == EdgeHeatGainMode.INSULATION_CALC
+            ):
+                edge_insulated = edge.engineering.insulation_thickness_m > 0.0
+            else:
+                edge_insulated = insulated
+            ins_len = gross_len if edge_insulated else 0.0
             ins_cost = (
                 ins_len * insulation_unit_price_per_m(cat, p.outer_diameter_m)
-                if insulated
+                if edge_insulated
                 else 0.0
             )
             edge_charge: float | None = None

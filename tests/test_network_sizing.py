@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 
 import pytest
 from hypothesis import given, settings
@@ -38,6 +39,7 @@ from coolnet.core.secondary_fluids import SecondaryFluidType
 from coolnet.core.thermo import SaturationReference
 
 
+@lru_cache(maxsize=1)
 def _copper_series() -> tuple[PipeSnapshotSI, ...]:
     repo = CatalogRepository()
     pipes = [repo.snapshot_pipe(p.pipe_id) for p in repo.list_pipes(material_id=MAT_CU_DHP)]

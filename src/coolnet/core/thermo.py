@@ -158,6 +158,7 @@ class FluidStateSI:
 _STATE_CACHE: dict[str, CP.AbstractState] = {}
 _META_CACHE: dict[str, FluidMetadata] = {}
 _SAT_P_CACHE: dict[tuple[str, int], SaturationStateSI] = {}
+_SAT_T_CACHE: dict[tuple[str, int, SaturationReference], SaturationStateSI] = {}
 _PT_CACHE: dict[tuple[str, int, int, ExpectedPhase | None], FluidStateSI] = {}
 _PH_CACHE: dict[tuple[str, int, int], FluidStateSI] = {}
 
@@ -167,6 +168,7 @@ def clear_thermo_cache() -> None:
     _STATE_CACHE.clear()
     _META_CACHE.clear()
     _SAT_P_CACHE.clear()
+    _SAT_T_CACHE.clear()
     _PT_CACHE.clear()
     _PH_CACHE.clear()
 
@@ -388,42 +390,158 @@ def saturation_from_pressure_si(
             True,
         )
     else:
-        try:
-            st.update(CP.PQ_INPUTS, p_val, 0.0)
-            t_b = float(st.T())
-            h_l = float(st.hmass())
-            rho_l = float(st.rhomass())
-            mu_l = _safe_state_viscosity(st)
-            sigma = _safe_state_surface_tension(st)
-
-            st.update(CP.PQ_INPUTS, p_val, 1.0)
-            t_d = float(st.T())
-            h_v = float(st.hmass())
-            rho_v = float(st.rhomass())
-            mu_v = _safe_state_viscosity(st)
-        except (ValueError, RuntimeError) as exc:
-            raise ThermoError(f"Blad CoolProp nasycenia dla P={p_val}, {fluid}: {exc}") from exc
-        if not all(math.isfinite(v) for v in (t_b, t_d, h_l, h_v, rho_l, rho_v)):
-            raise ThermoError(f"CoolProp zwrocil wartosc nieskonczona nasycenia dla {fluid}.")
-        sat = SaturationStateSI(
-            fluid,
-            p_val,
-            t_b,
-            t_d,
-            max(0.0, t_d - t_b),
-            rho_l,
-            rho_v,
-            mu_l,
-            mu_v,
-            h_l,
-            h_v,
-            h_v - h_l,
-            sigma,
-            False,
-        )
+        sat = _eval_subcritical_sat_si(meta, p_val)
 
     _SAT_P_CACHE[key] = sat
     return sat
+
+
+def _read_pq_single(
+    st: CP.AbstractState,
+    p_val: float,
+    q_val: float,
+) -> tuple[float, float, float, float | None, float | None]:
+    st.update(CP.PQ_INPUTS, p_val, q_val)
+    t_val = float(st.T())
+    h_val = float(st.hmass())
+    rho_val = float(st.rhomass())
+    mu_val = _safe_state_viscosity(st)
+    sig_val = _safe_state_surface_tension(st) if q_val == 0.0 else None
+    return t_val, h_val, rho_val, mu_val, sig_val
+
+
+def _eval_subcritical_sat_si(
+    meta: FluidMetadata,
+    p_val: float,
+) -> SaturationStateSI:
+    fluid = meta.canonical_name
+    st = _get_state(fluid)
+    try:
+        t_b, h_l, rho_l, mu_l, sigma = _read_pq_single(st, p_val, 0.0)
+        t_d, h_v, rho_v, mu_v, _ = _read_pq_single(st, p_val, 1.0)
+    except (ValueError, RuntimeError) as first_exc:
+        if not meta.is_zeotropic:
+            raise ThermoError(
+                f"Blad CoolProp nasycenia dla P={p_val}, {fluid}: {first_exc}"
+            ) from first_exc
+        # FIX: Reset stale AbstractState density guess across large pressure jumps in .mix
+        try:
+            fresh_liq = CP.AbstractState("HEOS", fluid)
+            p_seed = min(400_000.0, 0.25 * meta.p_crit_pa)
+            if p_val > p_seed:
+                fresh_liq.update(CP.PQ_INPUTS, p_seed, 0.0)
+            t_b, h_l, rho_l, mu_l, sigma = _read_pq_single(fresh_liq, p_val, 0.0)
+            fresh_vap = CP.AbstractState("HEOS", fluid)
+            if p_val > p_seed:
+                fresh_vap.update(CP.PQ_INPUTS, p_seed, 1.0)
+            t_d, h_v, rho_v, mu_v, _ = _read_pq_single(fresh_vap, p_val, 1.0)
+            _STATE_CACHE[fluid] = fresh_vap
+        except (ValueError, RuntimeError) as retry_exc:
+            if p_val < 0.65 * meta.p_crit_pa:
+                raise ThermoError(
+                    f"Blad CoolProp nasycenia dla P={p_val}, {fluid}: {retry_exc}"
+                ) from retry_exc
+            return _interp_zeotropic_near_critical_sat(meta, p_val, retry_exc)
+
+    if not all(math.isfinite(v) for v in (t_b, t_d, h_l, h_v, rho_l, rho_v)):
+        raise ThermoError(f"CoolProp zwrocil wartosc nieskonczona nasycenia dla {fluid}.")
+    return SaturationStateSI(
+        fluid,
+        p_val,
+        t_b,
+        t_d,
+        max(0.0, t_d - t_b),
+        rho_l,
+        rho_v,
+        mu_l,
+        mu_v,
+        h_l,
+        h_v,
+        h_v - h_l,
+        sigma,
+        False,
+    )
+
+
+def _interp_zeotropic_near_critical_sat(
+    meta: FluidMetadata,
+    p_val: float,
+    orig_exc: Exception,
+) -> SaturationStateSI:
+    fluid = meta.canonical_name
+    p_base = min(0.82 * meta.p_crit_pa, p_val * 0.94)
+    base_sat: SaturationStateSI | None = None
+    p_seed = min(400_000.0, 0.25 * meta.p_crit_pa)
+    while p_base >= 0.45 * meta.p_crit_pa:
+        try:
+            st_l = CP.AbstractState("HEOS", fluid)
+            st_l.update(CP.PQ_INPUTS, p_seed, 0.0)
+            tb0, hl0, rl0, ml0, sg0 = _read_pq_single(st_l, p_base, 0.0)
+            st_v = CP.AbstractState("HEOS", fluid)
+            st_v.update(CP.PQ_INPUTS, p_seed, 1.0)
+            td0, hv0, rv0, mv0, _ = _read_pq_single(st_v, p_base, 1.0)
+            if all(math.isfinite(v) for v in (tb0, td0, hl0, hv0, rl0, rv0)):
+                _STATE_CACHE[fluid] = st_v
+                base_sat = SaturationStateSI(
+                    fluid,
+                    p_base,
+                    tb0,
+                    td0,
+                    max(0.0, td0 - tb0),
+                    rl0,
+                    rv0,
+                    ml0,
+                    mv0,
+                    hl0,
+                    hv0,
+                    hv0 - hl0,
+                    sg0,
+                    False,
+                )
+                break
+        except (ValueError, RuntimeError):
+            pass
+        p_base *= 0.92
+    if base_sat is None:
+        raise ThermoError(
+            f"Blad CoolProp nasycenia dla P={p_val}, {fluid}: {orig_exc}"
+        ) from orig_exc
+
+    crit_sat = saturation_from_pressure_si(fluid, meta.p_crit_pa)
+    w = min(1.0, max(0.0, (p_val - base_sat.p_sat_pa) / (meta.p_crit_pa - base_sat.p_sat_pa)))
+    t_b = (1.0 - w) * base_sat.t_bubble_k + w * meta.t_crit_k
+    t_d = (1.0 - w) * base_sat.t_dew_k + w * meta.t_crit_k
+    rho_l = (1.0 - w) * base_sat.rho_liq_kg_m3 + w * crit_sat.rho_liq_kg_m3
+    rho_v = (1.0 - w) * base_sat.rho_vap_kg_m3 + w * crit_sat.rho_vap_kg_m3
+    h_l = (1.0 - w) * base_sat.h_liq_j_kg + w * crit_sat.h_liq_j_kg
+    h_v = (1.0 - w) * base_sat.h_vap_j_kg + w * crit_sat.h_vap_j_kg
+    mu_l = (
+        (1.0 - w) * base_sat.mu_liq_pa_s + w * crit_sat.mu_liq_pa_s
+        if base_sat.mu_liq_pa_s is not None and crit_sat.mu_liq_pa_s is not None
+        else base_sat.mu_liq_pa_s
+    )
+    mu_v = (
+        (1.0 - w) * base_sat.mu_vap_pa_s + w * crit_sat.mu_vap_pa_s
+        if base_sat.mu_vap_pa_s is not None and crit_sat.mu_vap_pa_s is not None
+        else base_sat.mu_vap_pa_s
+    )
+    sigma = (1.0 - w) * base_sat.surface_tension_n_m if base_sat.surface_tension_n_m else None
+    return SaturationStateSI(
+        fluid,
+        p_val,
+        t_b,
+        t_d,
+        max(0.0, t_d - t_b),
+        rho_l,
+        rho_v,
+        mu_l,
+        mu_v,
+        h_l,
+        h_v,
+        max(0.0, h_v - h_l),
+        sigma,
+        False,
+    )
 
 
 def _solve_p_sat_bisection(
@@ -433,29 +551,53 @@ def _solve_p_sat_bisection(
 ) -> float:
     fluid = meta.canonical_name
     st = _get_state(fluid)
-    p_triple = _safe_props("ptriple", fluid)
-    p_lo = max(100.0, p_triple * 1.001) if p_triple is not None else 100.0
-    p_hi = 0.999 * meta.p_crit_pa
-
-    def _sat_t(p_val: float, q_val: float) -> float:
-        try:
-            st.update(CP.PQ_INPUTS, p_val, q_val)
-            val = float(st.T())
-        except (ValueError, RuntimeError) as exc:
-            raise ThermoError(f"Blad CoolProp dla (P={p_val}, Q={q_val}, {fluid}): {exc}") from exc
-        if not math.isfinite(val):
-            raise ThermoError(f"CoolProp zwrocil nieskonczona temperature dla {fluid}.")
-        return val
+    p_triple_key = getattr(CP, "iP_triple", None)
+    p_triple = (
+        _safe_state_keyed(st, p_triple_key)
+        if isinstance(p_triple_key, int)
+        else _safe_props("ptriple", fluid)
+    )
 
     def _ref_temp(p_val: float) -> float:
+        sat = saturation_from_pressure_si(fluid, p_val)
         if reference == SaturationReference.BUBBLE:
-            return _sat_t(p_val, 0.0)
+            return sat.t_bubble_k
         if reference == SaturationReference.DEW:
-            return _sat_t(p_val, 1.0)
-        return 0.5 * (_sat_t(p_val, 0.0) + _sat_t(p_val, 1.0))
+            return sat.t_dew_k
+        return 0.5 * (sat.t_bubble_k + sat.t_dew_k)
 
-    t_lo, t_hi = _ref_temp(p_lo), _ref_temp(p_hi)
-    if t_sat_k < t_lo or t_sat_k > t_hi:
+    # FIX: Keep bisection upper bound below unstable near-critical VLE zone for .mix
+    p_hi = (0.88 if meta.is_zeotropic else 0.999) * meta.p_crit_pa
+    t_hi: float | None = None
+    while p_hi > 10_000.0:
+        try:
+            t_hi = _ref_temp(p_hi)
+            break
+        except ThermoError:
+            p_hi *= 0.92
+    if t_hi is None:
+        raise ThermoError(f"Brak zbieznego gornego kranca nasycenia dla {fluid}.")
+
+    p_lo_default = max(100.0, 1e-4 * meta.p_crit_pa)
+    p_lo = max(100.0, p_triple * 1.001) if p_triple is not None else p_lo_default
+    t_lo: float | None = None
+    while p_lo < p_hi:
+        try:
+            t_lo = _ref_temp(p_lo)
+            break
+        except ThermoError:
+            p_lo *= 2.0
+    if t_lo is None:
+        raise ThermoError(f"Brak zbieznego dolnego kranca nasycenia dla {fluid}.")
+
+    if t_sat_k < t_lo:
+        raise ThermoError(
+            f"Temperatura {t_sat_k} K poza zakresem [{t_lo:.2f}, {meta.t_crit_k:.2f}] K."
+        )
+    if t_sat_k > t_hi:
+        if meta.is_zeotropic and t_sat_k < meta.t_crit_k and meta.t_crit_k > t_hi:
+            w = (t_sat_k - t_hi) / (meta.t_crit_k - t_hi)
+            return p_hi + w * (0.999 * meta.p_crit_pa - p_hi)
         raise ThermoError(
             f"Temperatura {t_sat_k} K poza zakresem [{t_lo:.2f}, {t_hi:.2f}] K."
         )
@@ -487,14 +629,21 @@ def saturation_from_temperature_si(
         raise ThermoError(f"Nieprawidlowy punkt odniesienia nasycenia: {reference!r}.")
 
     meta = resolve_fluid(fluid_name)
+    t_key = (meta.canonical_name, round(t_val * 10_000.0), reference)
+    if t_key in _SAT_T_CACHE:
+        return _SAT_T_CACHE[t_key]
     if t_val >= meta.t_crit_k:
-        return saturation_from_pressure_si(meta.canonical_name, meta.p_crit_pa)
+        sat_res = saturation_from_pressure_si(meta.canonical_name, meta.p_crit_pa)
+        _SAT_T_CACHE[t_key] = sat_res
+        return sat_res
     if not meta.is_zeotropic and reference != SaturationReference.MIDPOINT:
         q_val = 1.0 if reference == SaturationReference.DEW else 0.0
         p_sat = _props("P", "T", t_val, "Q", q_val, meta.canonical_name)
     else:
         p_sat = _solve_p_sat_bisection(meta, t_val, reference)
-    return saturation_from_pressure_si(meta.canonical_name, p_sat)
+    sat_res = saturation_from_pressure_si(meta.canonical_name, p_sat)
+    _SAT_T_CACHE[t_key] = sat_res
+    return sat_res
 
 
 # [PERF] Gdy faza jednofazowa (ciecz dochlodzona lub para przegrzana) zostala juz

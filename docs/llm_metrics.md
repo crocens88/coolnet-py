@@ -34,11 +34,16 @@
 | 2026-11-29 21:47 | A3.1_network_sizing | Programista | Carbon | default | 0 | 1693 | 14847 | - | FAIL | src\coolnet\core\network_sizing.py; tests\test_network_sizing.py | 1. strzal |
 | 2026-11-29 21:49 | A3.1_network_sizing | Programista | Carbon | default | 1 | 1695 | 14856 | - | FAIL | src\coolnet\core\network_sizing.py; tests\test_network_sizing.py | Poprawka 1: ruff + parametry testow |
 | 2026-11-29 21:52 | A3.1_network_sizing | Programista | Carbon | default | 2 | 1701 | 14880 | - | OK | src\coolnet\core\network_sizing.py; tests\test_network_sizing.py | Poprawka 2: korekta parametrow testow double_riser i undersized |
+| 2026-11-29 22:14 | A2-QA-1 | Tester | Sredni | default | 1 | 8794 | 84360 | - | FAIL | src\coolnet\core\thermo.py; src\coolnet\project\element_params.py; src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\project\runner.py; src\coolnet\ui\bom_opex.py; tests\test_project_models.py; tests\test_project_persistence.py; tests\test_project_v2_migration.py | FIX-A2-03 zeotropic bisection + INTEG-A2-01 schema v2 migration runner bom_opex |
+| 2026-11-29 22:17 | A2-QA-1 | Tester | Sredni | default | 2 | 8855 | 84969 | - | FAIL | src\coolnet\core\thermo.py; src\coolnet\project\element_params.py; src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\project\runner.py; src\coolnet\ui\bom_opex.py; tests\test_project_models.py; tests\test_project_persistence.py; tests\test_project_v2_migration.py | Lazy PropsSI import + near-critical zeotropic VLE interpolation + ruff clean |
+| 2026-11-29 22:21 | A2-QA-1 | Tester | Sredni | default | 2 | 8882 | 85247 | - | OK | src\coolnet\core\thermo.py; src\coolnet\project\element_params.py; src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\project\runner.py; src\coolnet\ui\bom_opex.py; tests\test_project_models.py; tests\test_project_persistence.py; tests\test_project_v2_migration.py | Reset stale CoolProp AbstractState density guess in zeotropic PQ_INPUTS |
+| 2026-11-29 22:47 | qa_xdist_and_top5_perf | Tester | Sredni | default | 1 | 3105 | 29481 | - | FAIL | pyproject.toml; scripts\check.ps1; src\coolnet\core\thermo.py; src\coolnet\project\element_params.py; tests\test_network_sizing.py | pytest-xdist config + AbstractState in compressor + _SAT_T_CACHE + cached copper series |
+| 2026-11-29 22:57 | qa_xdist_and_top5_perf | Tester | Sredni | default | 2 | 3838 | 36365 | - | OK | pyproject.toml; scripts\check.ps1; src\coolnet\core\thermo.py; src\coolnet\project\element_params.py; tests\test_network_sizing.py; src\coolnet\ui\canvas_geometry.py | pytest-xdist config + thermo/compressor/sizing optimizations + canvas_geometry epsilon fix |
 
 ## Podsumowanie wedlug modelu
 
 | Model | Sesje | Poprawki | Linie_kodu | Suma_tok_est | Srednio_tok | Sr_myslenie_s |
 |---|---:|---:|---:|---:|---:|---:|
-| Sredni | 20 | 22 | 45631 | 471296 | 23565 | - |
+| Sredni | 25 | 30 | 79105 | 791718 | 31669 | - |
 | Carbon | 9 | 18 | 16390 | 161698 | 17966 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |

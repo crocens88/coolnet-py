@@ -27,9 +27,18 @@ from coolnet.core.pipe_solver import SecondaryFluidSpecSI
 from coolnet.core.refrigeration_diag import PipelineZone, ZoneDesignCriteriaSI
 from coolnet.core.units import P_ATM_MAX_PA, P_ATM_MIN_PA, STANDARD_ATMOSPHERE_PA
 from coolnet.core.validation import ValidationIssue, ValidationSeverity
+from coolnet.project.element_params import (
+    EdgeEngineeringParamsSI,
+    ElementParamsError,
+    NodeEngineeringParamsSI,
+    ZoneEngineeringParamsSI,
+    validate_edge_engineering_params_si,
+    validate_node_engineering_params_si,
+    validate_zone_engineering_params_si,
+)
 
 PROJECT_FORMAT_ID: Final[str] = "coolnet-project"
-PROJECT_SCHEMA_VERSION: Final[int] = 1
+PROJECT_SCHEMA_VERSION: Final[int] = 2
 
 
 class ProjectModelError(ValueError):
@@ -184,6 +193,7 @@ class ProjectNodeSI:
     elevation_m: float | None = None
     canvas_pos: CanvasPoint2D | None = None
     symbol_kind: str | None = None
+    engineering: NodeEngineeringParamsSI | None = None
 
     def __post_init__(self) -> None:
         issues: list[ValidationIssue] = []
@@ -198,6 +208,11 @@ class ProjectNodeSI:
             issues.append(_issue("INVALID_CANVAS_POS", "canvas_pos", "Wymagany CanvasPoint2D."))
         if self.symbol_kind is not None:
             _req_str(self.symbol_kind, "symbol_kind", issues)
+        if self.engineering is not None:
+            try:
+                validate_node_engineering_params_si(self.engineering)
+            except ElementParamsError as exc:
+                issues.append(_issue("INVALID_NODE_ENGINEERING", "engineering", str(exc)))
         if issues:
             raise ProjectModelError(issues)
 
@@ -218,6 +233,7 @@ class ProjectEdgeSI:
     ambient_heat_w: float = 0.0
     waypoints: tuple[CanvasPoint2D, ...] = ()
     label_offset: CanvasPoint2D | None = None
+    engineering: EdgeEngineeringParamsSI | None = None
 
     def __post_init__(self) -> None:
         issues: list[ValidationIssue] = []
@@ -279,6 +295,11 @@ class ProjectEdgeSI:
             else:
                 _req_real(self.label_offset.x, "label_offset.x", issues)
                 _req_real(self.label_offset.y, "label_offset.y", issues)
+        if self.engineering is not None:
+            try:
+                validate_edge_engineering_params_si(self.engineering)
+            except ElementParamsError as exc:
+                issues.append(_issue("INVALID_EDGE_ENGINEERING", "engineering", str(exc)))
         if issues:
             raise ProjectModelError(issues)
 
@@ -394,6 +415,7 @@ class ProjectZoneSI:
     nodes: tuple[ProjectNodeSI, ...] = ()
     edges: tuple[ProjectEdgeSI, ...] = ()
     calculation: ZoneCalculationConfigSI = ZoneCalculationConfigSI()
+    engineering: ZoneEngineeringParamsSI | None = None
 
     def __post_init__(self) -> None:
         validate_zone_document_si(self)
@@ -446,6 +468,11 @@ def validate_zone_document_si(zone: ProjectZoneSI) -> None:
         issues.append(_issue("INVALID_ZONE_TYPE", "zone_type", "Wymagany PipelineZone."))
     if zone.archetype_hint is not None and not isinstance(zone.archetype_hint, TreeArchetype):
         issues.append(_issue("INVALID_ARCHETYPE", "archetype_hint", "Wymagany TreeArchetype."))
+    if zone.engineering is not None:
+        try:
+            validate_zone_engineering_params_si(zone.engineering)
+        except ElementParamsError as exc:
+            issues.append(_issue("INVALID_ZONE_ENGINEERING", "engineering", str(exc)))
     if zone.fluid_name is not None and zone.secondary_fluid is not None:
         issues.append(_issue("CONFLICTING_FLUIDS", "fluid_name", "Wykluczające się czynniki."))
     if zone.fluid_name is not None:
@@ -477,6 +504,17 @@ def validate_zone_document_si(zone: ProjectZoneSI) -> None:
                     node_ids.add(node.node_id)
                 if node.symbol_kind is not None:
                     _req_str(node.symbol_kind, f"nodes[{node.node_id}].symbol_kind", issues)
+                if node.engineering is not None:
+                    try:
+                        validate_node_engineering_params_si(node.engineering)
+                    except ElementParamsError as exc:
+                        issues.append(
+                            _issue(
+                                "INVALID_NODE_ENGINEERING",
+                                f"nodes[{node.node_id}].engineering",
+                                str(exc),
+                            )
+                        )
     edge_ids: set[str] = set()
     if not isinstance(zone.edges, tuple):
         issues.append(_issue("INVALID_EDGES", "edges", "Wymagana krotka krawędzi."))
@@ -512,6 +550,17 @@ def validate_zone_document_si(zone: ProjectZoneSI) -> None:
                         edge.label_offset.y,
                         f"edges[{edge.edge_id}].label_offset.y",
                         issues,
+                    )
+            if edge.engineering is not None:
+                try:
+                    validate_edge_engineering_params_si(edge.engineering)
+                except ElementParamsError as exc:
+                    issues.append(
+                        _issue(
+                            "INVALID_EDGE_ENGINEERING",
+                            f"edges[{edge.edge_id}].engineering",
+                            str(exc),
+                        )
                     )
     if not isinstance(zone.calculation, ZoneCalculationConfigSI):
         issues.append(_issue("INVALID_CALC", "calculation", "Wymagany ZoneCalculationConfigSI."))
