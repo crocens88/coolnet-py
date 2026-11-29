@@ -63,6 +63,7 @@
 - `tests/test_m1_acceptance.py`
 - `tests/test_m2_acceptance.py`
 - `tests/test_m3_acceptance.py`
+- `tests/test_m4_acceptance.py`
 - `tests/test_network_balance.py`
 - `tests/test_network_diagnostics.py`
 - `tests/test_network_solver.py`
@@ -1147,7 +1148,7 @@ Punkt wejścia pakietu CLI umożliwiający wywołanie `python -m coolnet.cli`.
 - **Importy wewnętrzne:** `coolnet.cli.main`
 
 ### `src/coolnet/cli/main.py`
-- **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.core.hydraulics`, `coolnet.core.pipe_solver`, `coolnet.core.secondary_fluids`, `coolnet.core.thermo`, `coolnet.core.units`, `coolnet.core.validation`
+- **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.core.hydraulics`, `coolnet.core.pipe_solver`, `coolnet.core.refrigeration_diag`, `coolnet.core.secondary_fluids`, `coolnet.core.thermo`, `coolnet.core.units`, `coolnet.core.validation`, `coolnet.project.models`, `coolnet.project.persistence`, `coolnet.project.runner`, `coolnet.project.templates`
 - **Stałe:**
   - `EXIT_OK: Final[int] = 0`
   - `EXIT_DOMAIN_ERROR: Final[int] = 2`
@@ -1156,7 +1157,13 @@ Punkt wejścia pakietu CLI umożliwiający wywołanie `python -m coolnet.cli`.
   - `def build_cli_parser() -> argparse.ArgumentParser`
   - `def run_result_to_display_dict(result: PipeSegmentRunResultSI, *, pipe_id: str, pipe_label: str, inner_diameter_m: float, length_m: float, elevation_change_m: float, p_unit: str='bar(a)', dp_unit: str='kPa', t_unit: str='°C', flow_unit: str='kg/h', p_atm_pa: float=STANDARD_ATMOSPHERE_PA) -> dict[str, Any]`
   - `def format_run_report(payload: Mapping[str, Any]) -> str`
+  - `def project_report_to_display_dict(project: CoolNetProjectSI, report: ProjectCalculationReportSI) -> dict[str, Any]`
+  - `def format_project_report(payload: Mapping[str, Any]) -> str`
   - `def run_cli(argv: Sequence[str] | None=None, *, stdout: TextIO | None=None, stderr: TextIO | None=None) -> int`
+
+### `src/coolnet/project/__init__.py`
+Pakiet modelu dokumentu i operacji projektu wielostrefowego CoolNet (uklad SI).
+- **Importy wewnętrzne:** `coolnet.project.history`, `coolnet.project.models`, `coolnet.project.persistence`, `coolnet.project.runner`, `coolnet.project.templates`
 
 ### `src/coolnet/project/history.py`
 Deterministic undo/redo and transaction history manager for CoolNetProjectSI.

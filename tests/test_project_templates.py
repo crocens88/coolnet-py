@@ -147,6 +147,13 @@ def test_export_project_as_template_preserves_zones_and_preferences_with_new_id(
     assert exported.metadata.updated_at_utc == "2026-02-01T12:00:00Z"
 
 
+# [PERF] Cached a single read-only CatalogRepository instance and zone-count lookup
+# table outside the Hypothesis loop so CatalogRepository is not rebuilt 25 times.
+# Both max_examples=25 and all generated input domains remain strictly unchanged.
+_SHARED_REPO = CatalogRepository()
+_EXPECTED_ZONE_COUNTS = {
+    info.template_id: info.zone_count for info in list_factory_templates()
+}
 _SAFE_TEXT = st.text(
     alphabet=st.characters(min_codepoint=32, max_codepoint=126),
     min_size=1,
@@ -165,11 +172,11 @@ def test_property_create_and_export_preserve_zones_and_rotate_id(
     name: str,
     author: str,
 ) -> None:
-    expected_zone_count = {
-        info.template_id: info.zone_count for info in list_factory_templates()
-    }[template_id]
+    expected_zone_count = _EXPECTED_ZONE_COUNTS[template_id]
 
-    project = create_project_from_template_si(template_id, name=name, author=author)
+    project = create_project_from_template_si(
+        template_id, name=name, author=author, repo=_SHARED_REPO
+    )
     assert isinstance(project, CoolNetProjectSI)
     assert len(project.zones) == expected_zone_count
 

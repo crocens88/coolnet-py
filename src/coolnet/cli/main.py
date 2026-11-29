@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+# [M4.6] Added json and coolnet.project imports to integrate multi-zone project
+# templates, atomic persistence, Level-B network evaluation, and unit conversion
+# in the CLI while preserving every single-pipe helper and signature intact.
 import argparse
+import json
 import math
 import sys
 from collections.abc import Mapping, Sequence
@@ -19,8 +23,10 @@ from coolnet.core.pipe_solver import (
     SecondaryFluidSpecSI,
     solve_pipe_segment_si,
 )
+from coolnet.core.refrigeration_diag import PipelineZone
 from coolnet.core.secondary_fluids import (
     SecondaryFluidError,
+    SecondaryFluidType,
     glycol_volume_to_mass_fraction,
     resolve_secondary_fluid_type,
 )
@@ -33,12 +39,29 @@ from coolnet.core.units import (
     pressure_delta_from_si,
     pressure_state_from_si,
     pressure_state_to_si,
+    temp_delta_from_si,
     temp_delta_to_si,
     temp_from_si,
     temp_to_si,
     to_si,
 )
 from coolnet.core.validation import InputValidationError
+from coolnet.project.models import CoolNetProjectSI, ProjectModelError, ProjectZoneSI
+from coolnet.project.persistence import (
+    ProjectPersistenceError,
+    load_project_file,
+    save_project_file,
+)
+from coolnet.project.runner import (
+    ProjectCalculationReportSI,
+    ZoneCalculationReportSI,
+    ZoneRunStatus,
+    evaluate_project_si,
+)
+from coolnet.project.templates import (
+    create_project_from_template_si,
+    list_factory_templates,
+)
 
 EXIT_OK: Final[int] = 0
 EXIT_DOMAIN_ERROR: Final[int] = 2
@@ -71,7 +94,41 @@ def build_cli_parser() -> argparse.ArgumentParser:
         prog="coolnet",
         description="Kalkulator hydrauliczny pojedynczego odcinka rurociągu (CoolNet-Py).",
     )
-    sub = parser.add_subparsers(dest="command", required=True)
+    # [M4.6] Made subparsers optional on the root parser and registered non-conflicting
+    # project-mode flags (--list-templates, --init-template, --project-out, --project,
+    # --json). Existing subcommands (pipes, fittings, calc) remain 100% compatible.
+    parser.add_argument(
+        "--list-templates",
+        action="store_true",
+        help="Wyswietl dostepne szablony fabryczne projektu sieciowego.",
+    )
+    parser.add_argument(
+        "--init-template",
+        type=str,
+        default=None,
+        metavar="ID",
+        help="Utworz projekt z szablonu fabrycznego o podanym ID.",
+    )
+    parser.add_argument(
+        "--project-out",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help="Sciezka docelowa zapisu pliku .coolnet.json dla --init-template.",
+    )
+    parser.add_argument(
+        "--project",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help="Wczytaj i przelicz wielostrefowy projekt .coolnet.json.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Wypisz raport projektu sieciowego w formacie JSON (z flaga --project).",
+    )
+    sub = parser.add_subparsers(dest="command", required=False)
 
     p_pipes = sub.add_parser("pipes", help="Wyświetl katalog rur fabrycznych.")
     p_pipes.add_argument("--material", type=str, default=None, help="Filtr po ID materiału.")
@@ -294,6 +351,385 @@ def _cmd_calc(repo: CatalogRepository, args: argparse.Namespace, out: TextIO) ->
     out.write(format_run_report(payload) + "\n")
 
 
+# [M4.6] Added display conversion (project_report_to_display_dict), tabular console
+# formatter (format_project_report), and project CLI handlers (--list-templates,
+# --init-template/--project-out, --project [--json]) with full domain error handling.
+def _format_zone_medium(zone: ProjectZoneSI) -> str:
+    if zone.fluid_name is not None:
+        return zone.fluid_name
+    if zone.secondary_fluid is not None:
+        carrier = zone.secondary_fluid.carrier
+        carrier_str = (
+            carrier.value if isinstance(carrier, SecondaryFluidType) else str(carrier)
+        )
+        return f"{carrier_str} ({zone.secondary_fluid.mass_fraction * 100.0:.1f}%)"
+    return "-"
+
+
+def _validate_preferences_units(project: CoolNetProjectSI) -> None:
+    prefs = project.preferences
+    pressure_state_from_si(
+        STANDARD_ATMOSPHERE_PA, prefs.pressure_unit, p_atm_pa=prefs.p_atm_pa
+    )
+    pressure_delta_from_si(0.0, prefs.pressure_drop_unit)
+    temp_from_si(273.15, prefs.temperature_unit)
+    temp_delta_from_si(0.0, prefs.temp_delta_unit)
+    from_si(0.0, prefs.length_unit, QuantityCategory.LENGTH)
+    from_si(0.0, prefs.diameter_unit, QuantityCategory.LENGTH)
+    from_si(0.0, prefs.mass_flow_unit, QuantityCategory.MASS_FLOW)
+    from_si(0.0, prefs.power_unit, QuantityCategory.POWER)
+
+
+def _zone_report_to_display_dict(
+    project: CoolNetProjectSI,
+    zone_rep: ZoneCalculationReportSI,
+) -> dict[str, Any]:
+    prefs = project.preferences
+    proj_zone = project.get_zone(zone_rep.zone_id)
+    issues_list = [
+        {
+            "severity": iss.severity.value.upper(),
+            "code": iss.code,
+            "field": iss.field,
+            "message": iss.message,
+        }
+        for iss in zone_rep.issues
+    ]
+    base: dict[str, Any] = {
+        "zone_id": zone_rep.zone_id,
+        "zone_name": zone_rep.zone_name,
+        "zone_type": zone_rep.zone_type.value,
+        "medium": _format_zone_medium(proj_zone),
+        "status": zone_rep.status.value,
+        "error_message": zone_rep.error_message,
+        "issues": issues_list,
+    }
+    if (
+        zone_rep.status != ZoneRunStatus.SOLVED
+        or zone_rep.solution is None
+        or zone_rep.diagnostics is None
+        or zone_rep.validated_network is None
+    ):
+        base.update(
+            {
+                "archetype": None,
+                "pressure_mode": None,
+                "iterations": None,
+                "is_diagnostics_ok": False,
+                "total_fluid_charge_kg": None,
+                "total_internal_volume_l": None,
+                "nodes": [],
+                "edges": [],
+                "critical_path": None,
+            }
+        )
+        return base
+
+    sol = zone_rep.solution
+    diag = zone_rep.diagnostics
+    vnet = zone_rep.validated_network
+
+    nodes_out = [
+        {
+            "node_id": n.node_id,
+            "role": n.role.value,
+            "label": vnet.get_node(n.node_id).label,
+            "elevation": from_si(n.elevation_m, prefs.length_unit, QuantityCategory.LENGTH),
+            "pressure": pressure_state_from_si(
+                n.p_abs_pa, prefs.pressure_unit, p_atm_pa=prefs.p_atm_pa
+            ),
+            "temperature": temp_from_si(n.t_k, prefs.temperature_unit),
+            "mass_flow": from_si(
+                n.nominal_mass_flow_kg_s, prefs.mass_flow_unit, QuantityCategory.MASS_FLOW
+            ),
+            "phase": None if n.phase is None else n.phase.value,
+            "is_active": n.is_active,
+            "pressure_reserve": (
+                None
+                if n.pressure_reserve_pa is None
+                else pressure_delta_from_si(n.pressure_reserve_pa, prefs.pressure_drop_unit)
+            ),
+        }
+        for n in sol.nodes
+    ]
+
+    edges_out: list[dict[str, Any]] = []
+    for e in sol.edges:
+        te = vnet.get_edge(e.edge_id)
+        ed = diag.get_edge_summary(e.edge_id)
+        if e.single_phase_result is not None:
+            v_max = e.single_phase_result.v_max_m_s
+        elif e.two_phase_result is not None:
+            v_max = max(
+                e.two_phase_result.inlet.v_hom_m_s,
+                e.two_phase_result.outlet.v_hom_m_s,
+            )
+        else:
+            v_max = 0.0
+
+        dt_sat_k: float | None = None
+        if ed.segment_diagnostics is not None:
+            sat_d = ed.segment_diagnostics.saturation_diag
+            dt_sat_k = (
+                sat_d.delta_t_sat_friction_k
+                if zone_rep.zone_type == PipelineZone.LIQUID
+                else sat_d.delta_t_sat_tot_k
+            )
+        elif e.two_phase_result is not None:
+            dt_sat_k = e.two_phase_result.delta_t_sat_dew_k
+
+        edges_out.append(
+            {
+                "edge_id": e.edge_id,
+                "source_node_id": e.source_node_id,
+                "target_node_id": e.target_node_id,
+                "pipe_id": te.pipe.pipe_id,
+                "pipe_label": te.pipe.label,
+                "inner_diameter": from_si(
+                    te.pipe.inner_diameter_m, prefs.diameter_unit, QuantityCategory.LENGTH
+                ),
+                "length": from_si(te.length_m, prefs.length_unit, QuantityCategory.LENGTH),
+                "elevation_change": from_si(
+                    te.elevation_change_m, prefs.length_unit, QuantityCategory.LENGTH
+                ),
+                "mass_flow": from_si(
+                    e.nominal_mass_flow_kg_s, prefs.mass_flow_unit, QuantityCategory.MASS_FLOW
+                ),
+                "v_max_m_s": v_max,
+                "delta_p_friction": pressure_delta_from_si(
+                    e.delta_p_friction_pa, prefs.pressure_drop_unit
+                ),
+                "delta_p_tot": pressure_delta_from_si(
+                    e.delta_p_tot_pa, prefs.pressure_drop_unit
+                ),
+                "delta_t_sat": (
+                    None
+                    if dt_sat_k is None
+                    else temp_delta_from_si(dt_sat_k, prefs.temp_delta_unit)
+                ),
+                "fluid_charge_kg": ed.fluid_charge_kg,
+                "status": "OK" if ed.is_edge_ok else "ALARM",
+                "is_active": e.is_active,
+            }
+        )
+
+    cp = diag.critical_path
+    crit_dict = {
+        "leaf_node_id": cp.leaf_node_id,
+        "node_ids": list(cp.node_ids),
+        "edge_ids": list(cp.edge_ids),
+        "total_length": from_si(cp.total_length_m, prefs.length_unit, QuantityCategory.LENGTH),
+        "delta_p_friction": pressure_delta_from_si(
+            cp.delta_p_friction_pa, prefs.pressure_drop_unit
+        ),
+        "delta_p_tot": pressure_delta_from_si(cp.delta_p_tot_pa, prefs.pressure_drop_unit),
+        "delta_t_sat_tot": (
+            None
+            if cp.delta_t_sat_tot_k is None
+            else temp_delta_from_si(cp.delta_t_sat_tot_k, prefs.temp_delta_unit)
+        ),
+        "delta_t_sat_friction": (
+            None
+            if cp.delta_t_sat_friction_k is None
+            else temp_delta_from_si(cp.delta_t_sat_friction_k, prefs.temp_delta_unit)
+        ),
+        "outlet_subcooling": (
+            None
+            if cp.outlet_subcooling_k is None
+            else temp_delta_from_si(cp.outlet_subcooling_k, prefs.temp_delta_unit)
+        ),
+    }
+
+    base.update(
+        {
+            "archetype": sol.archetype.value,
+            "pressure_mode": sol.pressure_mode.value,
+            "iterations": sol.iterations,
+            "is_diagnostics_ok": diag.is_all_ok,
+            "total_fluid_charge_kg": diag.total_fluid_charge_kg,
+            "total_internal_volume_l": from_si(
+                diag.total_internal_volume_m3, "L", QuantityCategory.VOLUME
+            ),
+            "nodes": nodes_out,
+            "edges": edges_out,
+            "critical_path": crit_dict,
+        }
+    )
+    return base
+
+
+def project_report_to_display_dict(
+    project: CoolNetProjectSI,
+    report: ProjectCalculationReportSI,
+) -> dict[str, Any]:
+    """Konwertuje raport obliczeniowy projektu SI do slownika jednostek prezentacji."""
+    if not isinstance(project, CoolNetProjectSI):
+        raise ValueError("Parametr 'project' musi byc instancja CoolNetProjectSI.")
+    if not isinstance(report, ProjectCalculationReportSI):
+        raise ValueError("Parametr 'report' musi byc instancja ProjectCalculationReportSI.")
+    if project.metadata.project_id != report.project_id:
+        raise ValueError("Niezgodnosc project_id miedzy dokumentem projektu a raportem.")
+
+    _validate_preferences_units(project)
+    prefs = project.preferences
+    return {
+        "project_id": report.project_id,
+        "project_name": report.project_name,
+        "author": project.metadata.author,
+        "solved_count": report.solved_count,
+        "not_ready_count": report.not_ready_count,
+        "failed_count": report.failed_count,
+        "is_all_solved": report.is_all_solved,
+        "is_all_diagnostics_ok": report.is_all_diagnostics_ok,
+        "units": {
+            "p_atm_pa": prefs.p_atm_pa,
+            "pressure": prefs.pressure_unit,
+            "pressure_drop": prefs.pressure_drop_unit,
+            "temperature": prefs.temperature_unit,
+            "temp_delta": prefs.temp_delta_unit,
+            "length": prefs.length_unit,
+            "diameter": prefs.diameter_unit,
+            "mass_flow": prefs.mass_flow_unit,
+            "power": prefs.power_unit,
+        },
+        "zones": [_zone_report_to_display_dict(project, zr) for zr in report.zone_reports],
+    }
+
+
+def format_project_report(payload: Mapping[str, Any]) -> str:
+    """Generuje czytelny raport tabelaryczny wielostrefowego projektu w konsoli."""
+    u = payload["units"]
+    p_u = u["pressure"]
+    dp_u = u["pressure_drop"]
+    t_u = u["temperature"]
+    dt_u = u["temp_delta"]
+    l_u = u["length"]
+    d_u = u["diameter"]
+    f_u = u["mass_flow"]
+
+    zones = payload.get("zones", ())
+    diag_state = "OK" if payload["is_all_diagnostics_ok"] else "ALARM/UWAGI"
+    lines: list[str] = [
+        "=== RAPORT PROJEKTU SIECIOWEGO (CoolNet-Py) ===",
+        f"Projekt:       {payload['project_name']} [id={payload['project_id']}]",
+        f"Podsumowanie:  strefy={len(zones)} (SOLVED={payload['solved_count']}, "
+        f"NOT_READY={payload['not_ready_count']}, FAILED={payload['failed_count']}) "
+        f"| diagnostyka={diag_state}",
+        f"Jednostki:     p={p_u} (p_atm={u['p_atm_pa']:.0f} Pa), dp={dp_u}, T={t_u}, "
+        f"dT={dt_u}, L={l_u}, dw={d_u}, m_dot={f_u}",
+    ]
+    if not zones:
+        lines.append("Strefy:        Brak zdefiniowanych stref w projekcie.")
+        return "\n".join(lines)
+
+    for z in zones:
+        status_up = str(z["status"]).upper()
+        lines.append("")
+        lines.append(
+            f"--- Strefa [{z['zone_id']}] {z['zone_name']} | typ={z['zone_type']} "
+            f"| medium={z['medium']} | status={status_up} ---"
+        )
+        if z["status"] == ZoneRunStatus.SOLVED.value:
+            lines.append("Wezly:")
+            n_hdr = (
+                f"  {'Wezel':<12} | {'Rola':<9} | {'z [' + l_u + ']':>9} | "
+                f"{'p [' + p_u + ']':>12} | {'T [' + t_u + ']':>10} | "
+                f"{'m_dot [' + f_u + ']':>13}"
+            )
+            lines.append(n_hdr)
+            lines.append("  " + "-" * (len(n_hdr) - 2))
+            for n in z["nodes"]:
+                lines.append(
+                    f"  {n['node_id']:<12} | {n['role']:<9} | {n['elevation']:+9.2f} | "
+                    f"{n['pressure']:12.4f} | {n['temperature']:10.2f} | "
+                    f"{n['mass_flow']:13.3f}"
+                )
+
+            lines.append("Krawedzie:")
+            e_hdr = (
+                f"  {'Krawedz':<10} | {'Od -> Do':<19} | {'Rura':<16} | "
+                f"{'dw [' + d_u + ']':>9} | {'L [' + l_u + ']':>8} | "
+                f"{'m_dot [' + f_u + ']':>12} | {'v_max':>7} | "
+                f"{'dp_tot [' + dp_u + ']':>13} | {'dT_sat [' + dt_u + ']':>11} | {'Status':<6}"
+            )
+            lines.append(e_hdr)
+            lines.append("  " + "-" * (len(e_hdr) - 2))
+            for e in z["edges"]:
+                rel = f"{e['source_node_id']}->{e['target_node_id']}"
+                dt_str = "-" if e["delta_t_sat"] is None else f"{e['delta_t_sat']:11.3f}"
+                lines.append(
+                    f"  {e['edge_id']:<10} | {rel:<19} | {e['pipe_id']:<16} | "
+                    f"{e['inner_diameter']:9.2f} | {e['length']:8.2f} | "
+                    f"{e['mass_flow']:12.3f} | {e['v_max_m_s']:7.2f} | "
+                    f"{e['delta_p_tot']:+13.4f} | {dt_str:>11} | {e['status']:<6}"
+                )
+
+            cp = z["critical_path"]
+            if cp is not None:
+                route = " -> ".join(cp["node_ids"])
+                cp_dt = (
+                    "-"
+                    if cp["delta_t_sat_friction"] is None
+                    else f"{cp['delta_t_sat_friction']:.3f} {dt_u}"
+                )
+                lines.append(
+                    f"Sciezka krytyczna: {route} (L={cp['total_length']:.2f} {l_u}, "
+                    f"dp_fric={cp['delta_p_friction']:.4f} {dp_u}, "
+                    f"dp_tot={cp['delta_p_tot']:+.4f} {dp_u}, dT_sat_f={cp_dt})"
+                )
+            lines.append(
+                f"Ladunek czynnika:  {z['total_fluid_charge_kg']:.4f} kg "
+                f"(V_wew={z['total_internal_volume_l']:.3f} L)"
+            )
+            if z["issues"]:
+                lines.append("Ostrzezenia i diagnostyka:")
+                for iss in z["issues"]:
+                    fld = f" ({iss['field']})" if iss["field"] else ""
+                    lines.append(f"  - [{iss['severity']}] {iss['code']}{fld}: {iss['message']}")
+        else:
+            lines.append("Wykaz problemow strefy:")
+            if z["issues"]:
+                for iss in z["issues"]:
+                    fld = f" ({iss['field']})" if iss["field"] else ""
+                    lines.append(f"  - [{iss['severity']}] {iss['code']}{fld}: {iss['message']}")
+            elif z.get("error_message"):
+                lines.append(f"  - {z['error_message']}")
+    return "\n".join(lines)
+
+
+def _cmd_list_templates(out: TextIO) -> None:
+    for info in list_factory_templates():
+        out.write(
+            f"{info.template_id.value:<28} | zones={info.zone_count} | "
+            f"{info.title} - {info.description}\n"
+        )
+
+
+def _cmd_init_template(
+    repo: CatalogRepository,
+    template_id: str,
+    project_out: str,
+    out: TextIO,
+) -> None:
+    project = create_project_from_template_si(template_id, repo=repo)
+    saved_path = save_project_file(project, project_out)
+    out.write(
+        f"Utworzono projekt '{project.metadata.name}' "
+        f"(szablon={template_id}, strefy={len(project.zones)}) -> {saved_path}\n"
+    )
+
+
+def _cmd_project(project_path: str, *, use_json: bool, out: TextIO) -> int:
+    project = load_project_file(project_path)
+    report = evaluate_project_si(project)
+    payload = project_report_to_display_dict(project, report)
+    if use_json:
+        out.write(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
+    else:
+        out.write(format_project_report(payload) + "\n")
+    return EXIT_OK if report.failed_count == 0 else EXIT_DOMAIN_ERROR
+
+
 def run_cli(
     argv: Sequence[str] | None = None,
     *,
@@ -304,9 +740,39 @@ def run_cli(
     err = sys.stderr if stderr is None else stderr
     parser = build_cli_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
-    repo = CatalogRepository()
+
+    has_subcmd = args.command is not None
+    has_list_tpl = bool(args.list_templates)
+    has_init_tpl = args.init_template is not None or args.project_out is not None
+    has_eval_proj = args.project is not None
+    active_modes = sum((has_subcmd, has_list_tpl, has_init_tpl, has_eval_proj))
+
+    if active_modes == 0:
+        parser.error("Wymagane podanie podkomendy (pipes/fittings/calc) lub opcji projektu.")
 
     try:
+        if active_modes > 1:
+            raise ValueError("Nie mozna laczyc wielu trybow pracy CLI jednoczesnie.")
+        if args.json and not has_eval_proj:
+            raise ValueError("Opcja --json jest dostepna wylacznie z flaga --project.")
+
+        if has_list_tpl:
+            _cmd_list_templates(out)
+            return EXIT_OK
+        if has_init_tpl:
+            if args.init_template is None or args.project_out is None:
+                raise ValueError(
+                    "Inicjalizacja szablonu wymaga podania obu flag: "
+                    "--init-template oraz --project-out."
+                )
+            repo = CatalogRepository()
+            _cmd_init_template(repo, args.init_template, args.project_out, out)
+            return EXIT_OK
+        if has_eval_proj:
+            assert args.project is not None
+            return _cmd_project(args.project, use_json=bool(args.json), out=out)
+
+        repo = CatalogRepository()
         if args.command == "pipes":
             _cmd_pipes(repo, args.material, out)
         elif args.command == "fittings":
@@ -322,6 +788,8 @@ def run_cli(
         CatalogError,
         HydraulicsError,
         PipeSolverError,
+        ProjectModelError,
+        ProjectPersistenceError,
         ValueError,
     ) as exc:
         err.write(f"Błąd [{type(exc).__name__}]: {exc}\n")

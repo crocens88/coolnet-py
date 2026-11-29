@@ -3,13 +3,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final
-
-# [FIX] Zastapiono wysokopoziomowe wywolania PropsSI dostepem do buforowanego
-# obiektu CP.AbstractState (_get_state z coolnet.core.thermo, ADR-002).
-# Przeniesiono komentarz poza grupe importow lokalnych, aby spelnic regule
-# ruff I001 bez dzielenia bloku importow pakietu coolnet.
-import CoolProp.CoolProp as CP
+from importlib import import_module
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, Final
 
 from coolnet.catalog.losses import InstalledFittingSI, evaluate_local_losses_si
 from coolnet.catalog.models import (
@@ -53,6 +49,29 @@ from coolnet.core.validation import (
     normalize_mass_flow_si,
     validate_thermo_bounds_si,
 )
+
+# [FIX] Eager import of CoolProp.CoolProp in pipe_solver loaded CoolProp into sys.modules
+# whenever coolnet.project.models imported SecondaryFluidSpecSI. A module-local lazy proxy
+# defers importing CoolProp.CoolProp until first runtime use without adding cross-module
+# coolnet imports. Static typing in TYPE_CHECKING and public contracts remain intact.
+if TYPE_CHECKING:
+    import CoolProp.CoolProp as CP
+else:
+
+    class _LazyCoolPropProxy:
+        """Leniwe proxy opoznionej inicjalizacji CoolProp.CoolProp do pierwszego uzycia."""
+
+        __slots__ = ("_module",)
+
+        def __init__(self) -> None:
+            self._module: ModuleType | None = None
+
+        def __getattr__(self, name: str) -> Any:
+            if self._module is None:
+                self._module = import_module("CoolProp.CoolProp")
+            return getattr(self._module, name)
+
+    CP = _LazyCoolPropProxy()
 
 DISCRETIZATION_REL_DP_THRESHOLD: Final[float] = 0.02
 DISCRETIZATION_STEP_REL_DP: Final[float] = 0.01

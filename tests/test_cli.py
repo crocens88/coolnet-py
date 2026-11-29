@@ -1,23 +1,43 @@
 from __future__ import annotations
 
+# [M4.6] Extended test_cli imports with json, Path, project_report_to_display_dict,
+# format_project_report, and coolnet.project helpers to verify the new network CLI
+# modes while keeping every single-pipe CLI regression test untouched.
 import io
+import json
+from pathlib import Path
 
 import pytest
 
+# [FIX] Ruff reported I001 due to unsorted coolnet.* imports and F401 for the unused
+# save_project_file symbol in tests/test_cli.py. All local package imports are now
+# grouped in one unbroken alphabetical block and the unused symbol has been removed.
+# Existing single-pipe and project CLI test assertions remain completely unchanged.
 from coolnet.catalog.factory_data import MAT_CU_DHP, MAT_PPR
 from coolnet.catalog.repository import CatalogRepository
 from coolnet.cli import (
     EXIT_DOMAIN_ERROR,
     EXIT_OK,
+    format_project_report,
     format_run_report,
     parse_fitting_token,
+    project_report_to_display_dict,
     run_cli,
     run_result_to_display_dict,
 )
+from coolnet.core.network_topology import NodeRole
 from coolnet.core.pipe_solver import (
     BoundaryStateInputSI,
     PipeSegmentRunInputSI,
     solve_pipe_segment_si,
+)
+from coolnet.core.refrigeration_diag import PipelineZone
+from coolnet.project import (
+    ProjectNodeSI,
+    ProjectZoneSI,
+    add_project_zone,
+    create_project_from_template_si,
+    evaluate_project_si,
 )
 
 
@@ -176,3 +196,88 @@ def test_display_dict_and_format_run_report() -> None:
     assert "R134a" in report
     assert "bar(a)" in report
     assert "kPa" in report
+
+
+def test_cli_project_templates_init_and_eval(tmp_path: Path) -> None:
+    out_tpl = io.StringIO()
+    err_tpl = io.StringIO()
+    assert run_cli(["--list-templates"], stdout=out_tpl, stderr=err_tpl) == EXIT_OK
+    assert err_tpl.getvalue() == ""
+    assert "dx_three_zone_system" in out_tpl.getvalue()
+
+    proj_file = tmp_path / "demo.coolnet.json"
+    out_init = io.StringIO()
+    err_init = io.StringIO()
+    code_init = run_cli(
+        [
+            "--init-template",
+            "dx_suction_branched",
+            "--project-out",
+            str(proj_file),
+        ],
+        stdout=out_init,
+        stderr=err_init,
+    )
+    assert code_init == EXIT_OK
+    assert proj_file.is_file()
+
+    out_eval = io.StringIO()
+    err_eval = io.StringIO()
+    code_eval = run_cli(["--project", str(proj_file)], stdout=out_eval, stderr=err_eval)
+    assert code_eval == EXIT_OK
+    assert "RAPORT PROJEKTU SIECIOWEGO" in out_eval.getvalue()
+    assert "Z-SUCTION" in out_eval.getvalue()
+    assert "Sciezka krytyczna:" in out_eval.getvalue()
+
+    out_json = io.StringIO()
+    code_json = run_cli(["--project", str(proj_file), "--json"], stdout=out_json)
+    assert code_json == EXIT_OK
+    parsed = json.loads(out_json.getvalue())
+    assert parsed["solved_count"] == 1
+    assert parsed["failed_count"] == 0
+
+    # Niepoprawny szablon oraz brakujacy plik projektu zwracaja EXIT_DOMAIN_ERROR
+    err_bad_tpl = io.StringIO()
+    assert (
+        run_cli(
+            ["--init-template", "unknown_tpl", "--project-out", str(tmp_path / "x.json")],
+            stdout=io.StringIO(),
+            stderr=err_bad_tpl,
+        )
+        == EXIT_DOMAIN_ERROR
+    )
+    assert "Traceback" not in err_bad_tpl.getvalue()
+
+    err_missing = io.StringIO()
+    assert (
+        run_cli(
+            ["--project", str(tmp_path / "missing.coolnet.json")],
+            stdout=io.StringIO(),
+            stderr=err_missing,
+        )
+        == EXIT_DOMAIN_ERROR
+    )
+    assert "Traceback" not in err_missing.getvalue()
+
+
+def test_project_report_display_with_not_ready_zone() -> None:
+    base = create_project_from_template_si("dx_liquid_branched")
+    draft_zone = ProjectZoneSI(
+        zone_id="Z-DRAFT",
+        name="Incomplete Draft",
+        zone_type=PipelineZone.SUCTION,
+        fluid_name="R134a",
+        nodes=(ProjectNodeSI(node_id="N1", role=NodeRole.SOURCE),),
+    )
+    mixed = add_project_zone(base, draft_zone)
+    rep = evaluate_project_si(mixed)
+    assert rep.solved_count == 1
+    assert rep.not_ready_count == 1
+
+    disp = project_report_to_display_dict(mixed, rep)
+    text = format_project_report(disp)
+    assert "NOT_READY=1" in text
+    assert "Z-DRAFT" in text
+    assert "missing_nodes" in text
+    save_path_check = disp["zones"][0]["critical_path"]
+    assert save_path_check is not None

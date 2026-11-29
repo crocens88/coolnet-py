@@ -4,12 +4,40 @@
 # instancjami CP.AbstractState("HEOS", fluid) w _STATE_CACHE. Eliminuje to kosztowne ponowne
 # parsowanie i inicjalizacje mieszanin zeotropowych (.mix) przy kazdym zapytaniu o stan.
 
+# [FIX] Eager module-level import of CoolProp.CoolProp loaded the C++ backend into
+# sys.modules whenever coolnet.project.models imported core modules. Enabling future
+# annotations defers CP.AbstractState evaluation at module import time. _LazyCoolPropProxy
+# now loads CoolProp.CoolProp on first thermodynamic call without changing public API.
+from __future__ import annotations
+
 import math
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Final
+from importlib import import_module
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, Final
 
-import CoolProp.CoolProp as CP
+if TYPE_CHECKING:
+    import CoolProp.CoolProp as CP
+else:
+
+    class _LazyCoolPropProxy:
+        """Leniwe proxy opoznionej inicjalizacji CoolProp.CoolProp do pierwszego uzycia."""
+
+        __slots__ = ("_module",)
+
+        def __init__(self) -> None:
+            self._module: ModuleType | None = None
+
+        def _load(self) -> ModuleType:
+            if self._module is None:
+                self._module = import_module("CoolProp.CoolProp")
+            return self._module
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._load(), name)
+
+    CP = _LazyCoolPropProxy()
 
 from coolnet.core.validation import (
     P_ABS_MAX_PA,

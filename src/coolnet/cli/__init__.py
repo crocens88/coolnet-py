@@ -5,13 +5,18 @@ from __future__ import annotations
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
+# [M4.6] Extended lazy PEP 562 package exports with project_report_to_display_dict
+# and format_project_report authorized in Step 4.6. All pre-existing single-pipe
+# CLI symbols and lazy import semantics remain completely unchanged.
 if TYPE_CHECKING:
     from coolnet.cli.main import (
         EXIT_DOMAIN_ERROR,
         EXIT_OK,
         build_cli_parser,
+        format_project_report,
         format_run_report,
         parse_fitting_token,
+        project_report_to_display_dict,
         run_cli,
         run_result_to_display_dict,
     )
@@ -20,8 +25,10 @@ __all__ = [
     "EXIT_DOMAIN_ERROR",
     "EXIT_OK",
     "build_cli_parser",
+    "format_project_report",
     "format_run_report",
     "parse_fitting_token",
+    "project_report_to_display_dict",
     "run_cli",
     "run_result_to_display_dict",
 ]

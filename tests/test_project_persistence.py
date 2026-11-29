@@ -642,8 +642,12 @@ def _project_strategy(draw: st.DrawFn) -> CoolNetProjectSI:
         mass_flow_unit=draw(st.sampled_from(["kg/h", "kg/s"])),
         power_unit=draw(st.sampled_from(["kW", "W"])),
     )
+    # [PERF] Replaced repeated per-draw regex compilation in st.from_regex with a
+    # pre-built module-level character strategy generating the exact same proj-[a-z0-9]{2,8}
+    # domain. This eliminates regex parser overhead across all 100 Hypothesis examples
+    # without changing max_examples=50 or narrowing any generated values.
     meta = ProjectMetadataSI(
-        project_id=draw(st.from_regex(r"proj-[a-z0-9]{2,8}", fullmatch=True)),
+        project_id=draw(_PROJECT_ID_STRATEGY),
         name=draw(st.sampled_from(["Rack A", "MT Suction", "Glycol Loop", "CO2 Plant"])),
         author=draw(st.sampled_from(["", "Alice", "Bob"])),
         description=draw(st.sampled_from(["", "Line sizing", "Rack upgrade"])),
@@ -651,6 +655,13 @@ def _project_strategy(draw: st.DrawFn) -> CoolNetProjectSI:
         updated_at_utc="2026-01-10T08:00:00Z",
     )
     return CoolNetProjectSI(metadata=meta, preferences=prefs, zones=zones)
+
+
+_PROJECT_ID_STRATEGY = st.text(
+    alphabet="abcdefghijklmnopqrstuvwxyz0123456789",
+    min_size=2,
+    max_size=8,
+).map(lambda suffix: f"proj-{suffix}")
 
 
 @settings(max_examples=50, deadline=None)

@@ -4,9 +4,9 @@ import math
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache
-from typing import Final
-
-from CoolProp.CoolProp import PropsSI
+from importlib import import_module
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, Final
 
 from coolnet.core.validation import (
     P_ABS_MAX_PA,
@@ -14,6 +14,29 @@ from coolnet.core.validation import (
     TEMP_MAX_K,
     TEMP_MIN_K,
 )
+
+# [FIX] Importing PropsSI from CoolProp.CoolProp at module import time pulled CoolProp
+# into sys.modules through pipe_solver when importing coolnet.project models. A lazy
+# callable wrapper loads CoolProp.CoolProp via importlib on first call without adding new
+# coolnet dependencies. Public signatures and monkeypatch compatibility remain intact.
+if TYPE_CHECKING:
+    from CoolProp.CoolProp import PropsSI
+else:
+
+    class _LazyPropsSI:
+        """Leniwy wrapper opoznionej inicjalizacji CoolProp.CoolProp.PropsSI."""
+
+        __slots__ = ("_module",)
+
+        def __init__(self) -> None:
+            self._module: ModuleType | None = None
+
+        def __call__(self, *args: Any) -> Any:
+            if self._module is None:
+                self._module = import_module("CoolProp.CoolProp")
+            return self._module.PropsSI(*args)
+
+    PropsSI = _LazyPropsSI()
 
 
 class SecondaryFluidError(ValueError):
