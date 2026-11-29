@@ -31,11 +31,14 @@
 | 2026-11-29 20:53 | A1_QA_clean_gui_sandbox_and_perf_inspector | Tester | Sredni | default | 2 | 5528 | 58029 | - | OK | src\coolnet\ui\quick_pipe_calc.py; src\coolnet\ui\main_window.py; src\coolnet\ui\module_panels.py; src\coolnet\ui\schematic_panels_v2.py; tests\test_quick_pipe_calc.py | Fix E501/LOC in quick_pipe_calc + in-place unit-switch refresh |
 | 2026-11-29 21:10 | element_params_a2_1 | Programista | Sredni | default | 0 | 1776 | 17458 | - | FAIL | src\coolnet\project\element_params.py; tests\test_element_params.py | 1. strzal |
 | 2026-11-29 21:15 | element_params_a2_1 | Programista | Sredni | default | 1 | 1869 | 18149 | - | OK | src\coolnet\project\element_params.py; tests\test_element_params.py | Proba 1: fallback p_sat dla R448A, pumped recirculation i ruff |
+| 2026-11-29 21:47 | A3.1_network_sizing | Programista | Carbon | default | 0 | 1693 | 14847 | - | FAIL | src\coolnet\core\network_sizing.py; tests\test_network_sizing.py | 1. strzal |
+| 2026-11-29 21:49 | A3.1_network_sizing | Programista | Carbon | default | 1 | 1695 | 14856 | - | FAIL | src\coolnet\core\network_sizing.py; tests\test_network_sizing.py | Poprawka 1: ruff + parametry testow |
+| 2026-11-29 21:52 | A3.1_network_sizing | Programista | Carbon | default | 2 | 1701 | 14880 | - | OK | src\coolnet\core\network_sizing.py; tests\test_network_sizing.py | Poprawka 2: korekta parametrow testow double_riser i undersized |
 
 ## Podsumowanie wedlug modelu
 
 | Model | Sesje | Poprawki | Linie_kodu | Suma_tok_est | Srednio_tok | Sr_myslenie_s |
 |---|---:|---:|---:|---:|---:|---:|
 | Sredni | 20 | 22 | 45631 | 471296 | 23565 | - |
-| Carbon | 6 | 15 | 11301 | 117115 | 19519 | - |
+| Carbon | 9 | 18 | 16390 | 161698 | 17966 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |

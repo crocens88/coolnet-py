@@ -29,6 +29,7 @@
 - src/coolnet/core/hydraulics.py
 - src/coolnet/core/network_balance.py
 - src/coolnet/core/network_diagnostics.py
+- src/coolnet/core/network_sizing.py
 - src/coolnet/core/network_solver.py
 - src/coolnet/core/network_topology.py
 - src/coolnet/core/offline_tables.py
@@ -63,7 +64,7 @@
 - src/coolnet/ui/underlay_geometry.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 49 plikow
+- tests/: 50 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -139,6 +140,22 @@ dataclass ZoneNetworkDiagnosticsResultSI: zone: PipelineZone, archetype: TreeArc
   def get_path(self, leaf_node_id: str) -> PathSummarySI
   def get_edge_summary(self, edge_id: str) -> EdgeDiagnosticsSummarySI
 def evaluate_zone_network_diagnostics_si(*, network: ValidatedZoneNetworkSI, solution: ZoneNetworkSolverResultSI, criteria: ZoneDesignCriteriaSI | None=None, zone_max_delta_t_sat_k: float | None=None) -> ZoneNetworkDiagnosticsResultSI
+
+### src/coolnet/core/network_sizing.py
+int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_diagnostics, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_sizing, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.validation
+DEFAULT_SIZING_MAX_ITER: Final[int] = 60
+DEFAULT_SECONDARY_DP_BUDGET_PA: Final[float] = 50000.0
+class NetworkSizingError(ValueError)
+class EdgeSizingStatus(StrEnum): SINGLE_SELECTED='single_selected', DOUBLE_RISER='double_riser', LOCKED='locked', SKIPPED_INACTIVE='skipped_inactive', NO_SUITABLE_PIPE='no_suitable_pipe'
+class NetworkSizingStatus(StrEnum): OPTIMAL='optimal', PARTIAL_LOCKED_LIMIT='partial_locked_limit', BUDGET_UNACHIEVABLE='budget_unachievable', IDLE_NETWORK='idle_network'
+dataclass DoubleRiserEdgePlanSI: edge_id: str, recommendation: DoubleRiserRecommendationSI
+dataclass EdgeSizingSummarySI: edge_id: str, status: EdgeSizingStatus, initial_pipe: PipeSnapshotSI, selected_pipe: PipeSnapshotSI, was_modified: bool, allocated_unit_dp_pa_m: float | None, final_delta_p_friction_pa: float, final_velocity_max_m_s: float | None, double_riser: DoubleRiserRecommendationSI | None = None, issues: tuple[ValidationIssue, ...] = ()
+dataclass NetworkSizingInputSI: solver_input: ZoneNetworkSolverInputSI, candidates: tuple[PipeSnapshotSI, ...], locked_edge_ids: tuple[str, ...] = (), criteria: ZoneDesignCriteriaSI | None = None, max_delta_t_sat_budget_k: float | None = None, max_delta_p_budget_pa: float | None = None, design_pressure_pa: float | None = None, allow_double_riser: bool = True, max_global_iterations: int = DEFAULT_SIZING_MAX_ITER
+dataclass NetworkSizingResultSI: status: NetworkSizingStatus, sized_solver_input: ZoneNetworkSolverInputSI, solution: ZoneNetworkSolverResultSI, diagnostics: ZoneNetworkDiagnosticsResultSI, criteria: ZoneDesignCriteriaSI, target_delta_t_sat_k: float | None, target_delta_p_pa: float, achieved_critical_delta_t_sat_k: float | None, achieved_critical_delta_p_pa: float, is_budget_met: bool, global_iterations: int, edge_summaries: tuple[EdgeSizingSummarySI, ...], double_risers: tuple[DoubleRiserEdgePlanSI, ...], unfeasible_edge_ids: tuple[str, ...], issues: tuple[ValidationIssue, ...] = ()
+  def get_edge_summary(self, edge_id: str) -> EdgeSizingSummarySI
+  def pipe_by_edge_id(self) -> dict[str, PipeSnapshotSI]
+def compute_pressure_drop_budget_from_delta_t_sat_si(fluid_name: str, p_ref_pa: float, delta_t_sat_k: float, *, sat_reference: SaturationReference=SaturationReference.DEW) -> float
+def size_zone_network_si(request: NetworkSizingInputSI) -> NetworkSizingResultSI
 
 ### src/coolnet/core/network_solver.py
 int: coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.two_phase, coolnet.core.validation
