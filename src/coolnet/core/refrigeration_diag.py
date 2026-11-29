@@ -1,3 +1,8 @@
+# PATCH (QA M3): Dodano cisnieniowy fallback wyznaczania dolnej granicy nasycenia w
+# _saturation_bounds_si oraz bezposredni odczyt nasycenia dla p_in - delta_p_friction_pa.
+# Naprawia to blad wyznaczania krzywej nasycenia dla mieszanin zeotropowych (.mix), dla ktorych
+# CoolProp odrzuca wywolania QT_INPUTS w poblizu dolnej granicy temperatury.
+
 from __future__ import annotations
 
 import math
@@ -141,12 +146,23 @@ def _saturation_bounds_si(meta: FluidMetadata) -> tuple[SaturationStateSI, Satur
         except ThermoError:
             continue
     if sat_lo is None:
+        for p_try in (500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0, 20_000.0, 50_000.0, 100_000.0):
+            if p_try >= meta.p_crit_pa:
+                break
+            try:
+                candidate = saturation_from_pressure_si(meta.canonical_name, p_try)
+            except ThermoError:
+                continue
+            if not candidate.is_supercritical:
+                sat_lo = candidate
+                break
+    if sat_lo is None:
         raise RefrigerationDiagError(
             f"Nie udało się wyznaczyć dolnej granicy nasycenia dla '{meta.canonical_name}'."
         )
 
     sat_hi: SaturationStateSI | None = None
-    for factor in (0.999, 0.995, 0.99, 0.98):
+    for factor in (0.999, 0.995, 0.99, 0.98, 0.95):
         try:
             candidate = saturation_from_pressure_si(meta.canonical_name, meta.p_crit_pa * factor)
         except ThermoError:
@@ -348,12 +364,22 @@ def evaluate_saturation_and_subcooling_si(
     if dp_fric == 0.0:
         delta_t_sat_f = 0.0
     else:
-        sat_lo, _ = _saturation_bounds_si(meta)
-        p_fric_out = max(sat_lo.p_sat_pa, p_in - dp_fric)
-        try:
-            sat_fric = saturation_from_pressure_si(meta.canonical_name, p_fric_out)
-        except ThermoError as exc:
-            raise RefrigerationDiagError(f"Błąd nasycenia dla składowej tarciowej: {exc}") from exc
+        p_fric_candidate = p_in - dp_fric
+        sat_fric: SaturationStateSI | None = None
+        if p_fric_candidate > 0.0:
+            try:
+                sat_fric = saturation_from_pressure_si(meta.canonical_name, p_fric_candidate)
+            except ThermoError:
+                sat_fric = None
+        if sat_fric is None:
+            sat_lo, _ = _saturation_bounds_si(meta)
+            p_fric_out = max(sat_lo.p_sat_pa, p_fric_candidate)
+            try:
+                sat_fric = saturation_from_pressure_si(meta.canonical_name, p_fric_out)
+            except ThermoError as exc:
+                raise RefrigerationDiagError(
+                    f"Błąd nasycenia dla składowej tarciowej: {exc}"
+                ) from exc
         delta_t_sat_f = t_sat_in - _extract_t_sat(sat_fric, ref)
 
     issues: list[ValidationIssue] = []

@@ -1,5 +1,9 @@
 """Wlasciwosci termodynamiczne i transportowe czynnikow chlodniczych (CoolProp, SI)."""
 
+# PATCH (QA M3): Zastapiono wielokrotne wywolania wysokopoziomowego CP.PropsSI buforowanymi
+# instancjami CP.AbstractState("HEOS", fluid) w _STATE_CACHE. Eliminuje to kosztowne ponowne
+# parsowanie i inicjalizacje mieszanin zeotropowych (.mix) przy kazdym zapytaniu o stan.
+
 import math
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -123,6 +127,7 @@ class FluidStateSI:
     warnings: tuple[str, ...] = ()
 
 
+_STATE_CACHE: dict[str, CP.AbstractState] = {}
 _META_CACHE: dict[str, FluidMetadata] = {}
 _SAT_P_CACHE: dict[tuple[str, int], SaturationStateSI] = {}
 _PT_CACHE: dict[tuple[str, int, int, ExpectedPhase | None], FluidStateSI] = {}
@@ -131,10 +136,38 @@ _PH_CACHE: dict[tuple[str, int, int], FluidStateSI] = {}
 
 def clear_thermo_cache() -> None:
     """Czysci wewnetrzne bufory wynikow termodynamicznych."""
+    _STATE_CACHE.clear()
     _META_CACHE.clear()
     _SAT_P_CACHE.clear()
     _PT_CACHE.clear()
     _PH_CACHE.clear()
+
+
+def _get_state(fluid: str) -> CP.AbstractState:
+    st = _STATE_CACHE.get(fluid)
+    if st is None:
+        try:
+            st = CP.AbstractState("HEOS", fluid)
+        except (ValueError, RuntimeError) as exc:
+            raise ThermoError(f"Blad CoolProp dla inicjalizacji {fluid!r}: {exc}") from exc
+        _STATE_CACHE[fluid] = st
+    return st
+
+
+def _safe_state_viscosity(st: CP.AbstractState) -> float | None:
+    try:
+        val = float(st.viscosity())
+    except (ValueError, RuntimeError):
+        return None
+    return val if math.isfinite(val) else None
+
+
+def _safe_state_surface_tension(st: CP.AbstractState) -> float | None:
+    try:
+        val = float(st.surface_tension())
+    except (ValueError, RuntimeError):
+        return None
+    return val if math.isfinite(val) else None
 
 
 def _check_finite(value: float, name: str) -> float:
@@ -246,11 +279,18 @@ def saturation_from_pressure_si(
         return _SAT_P_CACHE[key]
 
     fluid = meta.canonical_name
+    st = _get_state(fluid)
     if p_val >= meta.p_crit_pa:
         t_ref = meta.t_crit_k
-        rho = _props("D", "P", p_val, "T", t_ref, fluid)
-        mu = _safe_props("V", "P", p_val, "T", t_ref, fluid)
-        h_val = _props("H", "P", p_val, "T", t_ref, fluid)
+        try:
+            st.update(CP.PT_INPUTS, p_val, t_ref)
+            rho = float(st.rhomass())
+            h_val = float(st.hmass())
+        except (ValueError, RuntimeError) as exc:
+            raise ThermoError(f"Blad CoolProp dla (P={p_val}, T={t_ref}, {fluid}): {exc}") from exc
+        if not (math.isfinite(rho) and math.isfinite(h_val)):
+            raise ThermoError(f"CoolProp zwrocil wartosc nieskonczona dla {fluid}.")
+        mu = _safe_state_viscosity(st)
         sat = SaturationStateSI(
             fluid,
             p_val,
@@ -268,24 +308,37 @@ def saturation_from_pressure_si(
             True,
         )
     else:
-        t_b = _props("T", "P", p_val, "Q", 0.0, fluid)
-        t_d = _props("T", "P", p_val, "Q", 1.0, fluid)
-        h_l = _props("H", "P", p_val, "Q", 0.0, fluid)
-        h_v = _props("H", "P", p_val, "Q", 1.0, fluid)
+        try:
+            st.update(CP.PQ_INPUTS, p_val, 0.0)
+            t_b = float(st.T())
+            h_l = float(st.hmass())
+            rho_l = float(st.rhomass())
+            mu_l = _safe_state_viscosity(st)
+            sigma = _safe_state_surface_tension(st)
+
+            st.update(CP.PQ_INPUTS, p_val, 1.0)
+            t_d = float(st.T())
+            h_v = float(st.hmass())
+            rho_v = float(st.rhomass())
+            mu_v = _safe_state_viscosity(st)
+        except (ValueError, RuntimeError) as exc:
+            raise ThermoError(f"Blad CoolProp nasycenia dla P={p_val}, {fluid}: {exc}") from exc
+        if not all(math.isfinite(v) for v in (t_b, t_d, h_l, h_v, rho_l, rho_v)):
+            raise ThermoError(f"CoolProp zwrocil wartosc nieskonczona nasycenia dla {fluid}.")
         sat = SaturationStateSI(
             fluid,
             p_val,
             t_b,
             t_d,
             max(0.0, t_d - t_b),
-            _props("D", "P", p_val, "Q", 0.0, fluid),
-            _props("D", "P", p_val, "Q", 1.0, fluid),
-            _safe_props("V", "P", p_val, "Q", 0.0, fluid),
-            _safe_props("V", "P", p_val, "Q", 1.0, fluid),
+            rho_l,
+            rho_v,
+            mu_l,
+            mu_v,
             h_l,
             h_v,
             h_v - h_l,
-            _safe_props("I", "P", p_val, "Q", 0.0, fluid),
+            sigma,
             False,
         )
 
@@ -299,19 +352,27 @@ def _solve_p_sat_bisection(
     reference: SaturationReference,
 ) -> float:
     fluid = meta.canonical_name
+    st = _get_state(fluid)
     p_triple = _safe_props("ptriple", fluid)
     p_lo = max(100.0, p_triple * 1.001) if p_triple is not None else 100.0
     p_hi = 0.999 * meta.p_crit_pa
 
+    def _sat_t(p_val: float, q_val: float) -> float:
+        try:
+            st.update(CP.PQ_INPUTS, p_val, q_val)
+            val = float(st.T())
+        except (ValueError, RuntimeError) as exc:
+            raise ThermoError(f"Blad CoolProp dla (P={p_val}, Q={q_val}, {fluid}): {exc}") from exc
+        if not math.isfinite(val):
+            raise ThermoError(f"CoolProp zwrocil nieskonczona temperature dla {fluid}.")
+        return val
+
     def _ref_temp(p_val: float) -> float:
         if reference == SaturationReference.BUBBLE:
-            return _props("T", "P", p_val, "Q", 0.0, fluid)
+            return _sat_t(p_val, 0.0)
         if reference == SaturationReference.DEW:
-            return _props("T", "P", p_val, "Q", 1.0, fluid)
-        return 0.5 * (
-            _props("T", "P", p_val, "Q", 0.0, fluid)
-            + _props("T", "P", p_val, "Q", 1.0, fluid)
-        )
+            return _sat_t(p_val, 1.0)
+        return 0.5 * (_sat_t(p_val, 0.0) + _sat_t(p_val, 1.0))
 
     t_lo, t_hi = _ref_temp(p_lo), _ref_temp(p_hi)
     if t_sat_k < t_lo or t_sat_k > t_hi:
@@ -356,6 +417,24 @@ def saturation_from_temperature_si(
     return saturation_from_pressure_si(meta.canonical_name, p_sat)
 
 
+def _eval_pt_single(
+    st: CP.AbstractState,
+    fluid: str,
+    p_val: float,
+    t_val: float,
+) -> tuple[float, float | None, float, float]:
+    try:
+        st.update(CP.PT_INPUTS, p_val, t_val)
+        rho = float(st.rhomass())
+        h_val = float(st.hmass())
+        s_val = float(st.smass())
+    except (ValueError, RuntimeError) as exc:
+        raise ThermoError(f"Blad CoolProp dla (P={p_val}, T={t_val}, {fluid}): {exc}") from exc
+    if not (math.isfinite(rho) and math.isfinite(h_val) and math.isfinite(s_val)):
+        raise ThermoError(f"CoolProp zwrocil wartosc nieskonczona dla {fluid}.")
+    return rho, _safe_state_viscosity(st), h_val, s_val
+
+
 def _eval_pt_core(
     fluid: str,
     p_val: float,
@@ -363,33 +442,23 @@ def _eval_pt_core(
     meta: FluidMetadata,
     warnings: list[str],
 ) -> tuple[float, float | None, float, float]:
+    st = _get_state(fluid)
     near_crit = (
         abs(p_val - meta.p_crit_pa) / meta.p_crit_pa < 0.01
         and abs(t_val - meta.t_crit_k) / meta.t_crit_k < 0.005
     )
     try:
-        return (
-            _props("D", "P", p_val, "T", t_val, fluid),
-            _safe_props("V", "P", p_val, "T", t_val, fluid),
-            _props("H", "P", p_val, "T", t_val, fluid),
-            _props("S", "P", p_val, "T", t_val, fluid),
-        )
+        return _eval_pt_single(st, fluid, p_val, t_val)
     except ThermoError:
         if not near_crit:
             raise
         t1, t2 = meta.t_crit_k * 0.994, meta.t_crit_k * 1.006
         w = (t_val - t1) / (t2 - t1)
-        rho = (1.0 - w) * _props("D", "P", p_val, "T", t1, fluid) + w * _props(
-            "D", "P", p_val, "T", t2, fluid
-        )
-        h_val = (1.0 - w) * _props("H", "P", p_val, "T", t1, fluid) + w * _props(
-            "H", "P", p_val, "T", t2, fluid
-        )
-        s_val = (1.0 - w) * _props("S", "P", p_val, "T", t1, fluid) + w * _props(
-            "S", "P", p_val, "T", t2, fluid
-        )
-        mu1 = _safe_props("V", "P", p_val, "T", t1, fluid)
-        mu2 = _safe_props("V", "P", p_val, "T", t2, fluid)
+        rho1, mu1, h1, s1 = _eval_pt_single(st, fluid, p_val, t1)
+        rho2, mu2, h2, s2 = _eval_pt_single(st, fluid, p_val, t2)
+        rho = (1.0 - w) * rho1 + w * rho2
+        h_val = (1.0 - w) * h1 + w * h2
+        s_val = (1.0 - w) * s1 + w * s2
         mu = (
             (1.0 - w) * mu1 + w * mu2
             if (mu1 is not None and mu2 is not None)
@@ -563,16 +632,27 @@ def state_from_ph_si(
         return _PH_CACHE[cache_key]
 
     fluid = meta.canonical_name
-    t_val = _props("T", "P", p_val, "H", h_val, fluid)
-    rho = _props("D", "P", p_val, "H", h_val, fluid)
-    s_val = _props("S", "P", p_val, "H", h_val, fluid)
-    mu = _safe_props("V", "P", p_val, "H", h_val, fluid)
+    st = _get_state(fluid)
+    try:
+        st.update(CP.HmassP_INPUTS, h_val, p_val)
+        t_val = float(st.T())
+        rho = float(st.rhomass())
+        s_val = float(st.smass())
+    except (ValueError, RuntimeError) as exc:
+        raise ThermoError(f"Blad CoolProp dla (P={p_val}, H={h_val}, {fluid}): {exc}") from exc
+    if not (math.isfinite(t_val) and math.isfinite(rho) and math.isfinite(s_val)):
+        raise ThermoError(f"CoolProp zwrocil wartosc nieskonczona dla {fluid}.")
+    mu = _safe_state_viscosity(st)
     quality: float | None = None
 
     if p_val >= meta.p_crit_pa:
         phase = PhaseRegion.SUPERCRITICAL
     else:
-        q_raw = _safe_props("Q", "P", p_val, "H", h_val, fluid)
+        try:
+            q_cand = float(st.Q())
+            q_raw: float | None = q_cand if math.isfinite(q_cand) else None
+        except (ValueError, RuntimeError):
+            q_raw = None
         if q_raw is not None and 0.0 <= q_raw <= 1.0:
             quality = q_raw
             if q_raw <= REL_TOLERANCE:

@@ -55,6 +55,7 @@
 - `tests/test_hydraulics.py`
 - `tests/test_m1_acceptance.py`
 - `tests/test_m2_acceptance.py`
+- `tests/test_m3_acceptance.py`
 - `tests/test_network_balance.py`
 - `tests/test_network_diagnostics.py`
 - `tests/test_network_solver.py`
