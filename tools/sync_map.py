@@ -1,5 +1,3 @@
-"""Deterministic AST-based generator and drift guard for docs/mapa_kodu.md."""
-
 from __future__ import annotations
 
 import argparse
@@ -16,33 +14,19 @@ EXIT_OUT_OF_SYNC: Final[int] = 1
 _ROOT_FILES: Final[tuple[str, ...]] = ("pyproject.toml", ".gitignore")
 _PACKAGE_PRIORITY: Final[dict[str, int]] = {"core": 0, "catalog": 1, "cli": 2}
 _MAP_REL_PATH: Final[Path] = Path("docs") / "mapa_kodu.md"
+_ENUM_BASES: Final[frozenset[str]] = frozenset(
+    {"Enum", "StrEnum", "IntEnum", "Flag", "IntFlag"}
+)
 
 
 @dataclass(frozen=True, slots=True)
 class ModuleContractSummary:
-    """Static public contract extracted from a single Python module."""
-
     rel_path: str
-    docstring_summary: str
     internal_imports: tuple[str, ...]
     external_imports: tuple[str, ...]
     constants: tuple[str, ...]
     classes: tuple[str, ...]
     functions: tuple[str, ...]
-
-
-def _first_paragraph(doc: str | None) -> str:
-    if not doc:
-        return ""
-    lines: list[str] = []
-    for raw_line in doc.splitlines():
-        stripped = raw_line.strip()
-        if not stripped:
-            if lines:
-                break
-            continue
-        lines.append(stripped)
-    return " ".join(lines)
 
 
 def _is_public_constant(name: str) -> bool:
@@ -53,7 +37,7 @@ def _resolve_relative_module(rel_path: str, level: int, module: str | None) -> s
     if not rel_path.startswith("src/"):
         return None
     parts = rel_path.removeprefix("src/").removesuffix(".py").split("/")
-    pkg_parts = parts[:-1] if parts[-1] != "__init__" else parts[:-1]
+    pkg_parts = parts[:-1]
     ascend = level - 1
     if ascend > len(pkg_parts):
         return None
@@ -70,34 +54,66 @@ def _format_signature(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
     return f"{prefix} {node.name}({args_src}){ret_src}"
 
 
+def _is_dataclass_decorator(dec: ast.expr) -> bool:
+    target = dec.func if isinstance(dec, ast.Call) else dec
+    if isinstance(target, ast.Name):
+        return target.id == "dataclass"
+    if isinstance(target, ast.Attribute):
+        return target.attr == "dataclass"
+    return False
+
+
+def _is_enum_class(node: ast.ClassDef) -> bool:
+    for base in node.bases:
+        if isinstance(base, ast.Name) and base.id in _ENUM_BASES:
+            return True
+        if isinstance(base, ast.Attribute) and base.attr in _ENUM_BASES:
+            return True
+    return False
+
+
 def _format_class(node: ast.ClassDef) -> str:
-    decorators = [f"@{ast.unparse(dec)}" for dec in node.decorator_list]
+    is_dc = any(_is_dataclass_decorator(dec) for dec in node.decorator_list)
+    is_enum = _is_enum_class(node)
+    other_decs = [
+        f"@{ast.unparse(dec)}"
+        for dec in node.decorator_list
+        if not _is_dataclass_decorator(dec)
+    ]
     bases = [ast.unparse(base) for base in node.bases]
     for kw in node.keywords:
         val = ast.unparse(kw.value)
         bases.append(f"{kw.arg}={val}" if kw.arg else f"**{val}")
     base_str = f"({', '.join(bases)})" if bases else ""
-    header = f"{' '.join(decorators)} class {node.name}{base_str}".strip()
+    kind = "dataclass" if is_dc else "class"
+    header = f"{' '.join(other_decs)} {kind} {node.name}{base_str}".strip()
 
-    members: list[str] = []
+    fields: list[str] = []
+    methods: list[str] = []
     for stmt in node.body:
         if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
             if not stmt.target.id.startswith("_"):
-                members.append(f"  {ast.unparse(stmt)}")
+                fields.append(ast.unparse(stmt))
         elif isinstance(stmt, ast.Assign):
             if (
                 len(stmt.targets) == 1
                 and isinstance(stmt.targets[0], ast.Name)
                 and not stmt.targets[0].id.startswith("_")
             ):
-                members.append(f"  {ast.unparse(stmt)}")
+                if is_enum:
+                    fields.append(f"{stmt.targets[0].id}={ast.unparse(stmt.value)}")
+                else:
+                    fields.append(ast.unparse(stmt))
         elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if stmt.name == "__init__" or not stmt.name.startswith("_"):
                 m_decs = [f"@{ast.unparse(dec)}" for dec in stmt.decorator_list]
                 sig = _format_signature(stmt)
                 line = f"{' '.join(m_decs)} {sig}".strip()
-                members.append(f"  {line}")
-    return "\n".join([header, *members])
+                methods.append(f"  {line}")
+
+    if fields:
+        header = f"{header}: {', '.join(fields)}"
+    return "\n".join([header, *methods])
 
 
 def _is_empty_init(py_file: Path, tree: ast.Module) -> bool:
@@ -116,7 +132,6 @@ def _is_empty_init(py_file: Path, tree: ast.Module) -> bool:
 
 
 def extract_module_contract(py_file: Path, repo_root: Path) -> ModuleContractSummary:
-    """Parse a Python source file statically via AST and extract its public contract."""
     resolved_file = py_file.resolve()
     resolved_root = repo_root.resolve()
     rel_path = resolved_file.relative_to(resolved_root).as_posix()
@@ -169,7 +184,6 @@ def extract_module_contract(py_file: Path, repo_root: Path) -> ModuleContractSum
 
     return ModuleContractSummary(
         rel_path=rel_path,
-        docstring_summary=_first_paragraph(ast.get_docstring(tree)),
         internal_imports=tuple(sorted(internal)),
         external_imports=tuple(sorted(external)),
         constants=tuple(constants),
@@ -187,7 +201,16 @@ def _collect_repo_files(repo_root: Path) -> list[str]:
         if candidate.is_file():
             collected.append(candidate.relative_to(root).as_posix())
 
-    for folder, pattern in (("docs", "*.md"), ("scripts", "*.ps1"), ("tools", "*.py")):
+    docs_dir = root / "docs"
+    if docs_dir.is_dir():
+        doc_files = sorted(p for p in docs_dir.glob("*.md") if p.is_file())
+        zeszyty = [p for p in doc_files if p.name.startswith("zeszyt_")]
+        other_docs = [p for p in doc_files if not p.name.startswith("zeszyt_")]
+        collected.extend(p.relative_to(root).as_posix() for p in other_docs)
+        if zeszyty:
+            collected.append(f"docs/zeszyt_*.md: {len(zeszyty)} plikow")
+
+    for folder, pattern in (("scripts", "*.ps1"), ("tools", "*.py")):
         directory = root / folder
         if directory.is_dir():
             files = sorted(
@@ -206,10 +229,9 @@ def _collect_repo_files(repo_root: Path) -> list[str]:
 
     tests_dir = root / "tests"
     if tests_dir.is_dir():
-        test_files = sorted(
-            p.relative_to(root).as_posix() for p in tests_dir.glob("*.py") if p.is_file()
-        )
-        collected.extend(test_files)
+        test_files = [p for p in tests_dir.glob("*.py") if p.is_file()]
+        if test_files:
+            collected.append(f"tests/: {len(test_files)} plikow")
 
     return collected
 
@@ -223,7 +245,6 @@ def _module_sort_key(rel_path: str) -> tuple[int, str, str]:
 
 
 def build_repo_map_markdown(repo_root: Path) -> str:
-    """Build deterministic Markdown documentation for docs/mapa_kodu.md."""
     root = repo_root.resolve()
     lines: list[str] = [
         "# Mapa kodu repozytorium CoolNet",
@@ -234,8 +255,8 @@ def build_repo_map_markdown(repo_root: Path) -> str:
         "",
     ]
 
-    for rel_path in _collect_repo_files(root):
-        lines.append(f"- `{rel_path}`")
+    for entry in _collect_repo_files(root):
+        lines.append(f"- {entry}")
 
     lines.extend(["", "## 2. Zrealizowane moduły i kontrakty techniczne", ""])
 
@@ -254,34 +275,21 @@ def build_repo_map_markdown(repo_root: Path) -> str:
         if _is_empty_init(py_file, tree):
             continue
         summary = extract_module_contract(py_file, root)
-        lines.append(f"### `{summary.rel_path}`")
-        if summary.docstring_summary:
-            lines.append(summary.docstring_summary)
+        lines.append(f"### {summary.rel_path}")
         if summary.internal_imports:
-            joined = ", ".join(f"`{m}`" for m in summary.internal_imports)
-            lines.append(f"- **Importy wewnętrzne:** {joined}")
+            lines.append(f"int: {', '.join(summary.internal_imports)}")
         if summary.external_imports:
-            joined = ", ".join(f"`{m}`" for m in summary.external_imports)
-            lines.append(f"- **Importy zewnętrzne:** {joined}")
-        if summary.constants:
-            lines.append("- **Stałe:**")
-            lines.extend(f"  - `{const}`" for const in summary.constants)
-        if summary.classes:
-            lines.append("- **Klasy:**")
-            for cls_block in summary.classes:
-                cls_lines = cls_block.splitlines()
-                lines.append(f"  - `{cls_lines[0]}`")
-                lines.extend(f"    - `{member.strip()}`" for member in cls_lines[1:])
-        if summary.functions:
-            lines.append("- **Funkcje:**")
-            lines.extend(f"  - `{fn}`" for fn in summary.functions)
+            lines.append(f"ext: {', '.join(summary.external_imports)}")
+        lines.extend(summary.constants)
+        for cls_block in summary.classes:
+            lines.extend(cls_block.splitlines())
+        lines.extend(summary.functions)
         lines.append("")
 
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
 def sync_repo_map(repo_root: Path, *, check_only: bool = False) -> bool:
-    """Verify or write docs/mapa_kodu.md for the given repository root."""
     root = repo_root.resolve()
     target = root / _MAP_REL_PATH
 
@@ -301,7 +309,6 @@ def sync_repo_map(repo_root: Path, *, check_only: bool = False) -> bool:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entry point for generating or checking docs/mapa_kodu.md."""
     parser = argparse.ArgumentParser(
         description="Generate or verify docs/mapa_kodu.md from repository AST."
     )

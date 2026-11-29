@@ -44,7 +44,6 @@ def _write(path: Path, text: str) -> Path:
 
 
 def test_extract_module_contract_symbols_and_imports(tmp_path: Path) -> None:
-    """Verify extraction of constants, dataclasses, properties, signatures, and imports."""
     sample = _write(
         tmp_path / "src" / "coolnet" / "core" / "sample.py",
         '''"""First paragraph of module
@@ -57,6 +56,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Final
 
 import CoolProp.CoolProp as CP
@@ -66,9 +66,15 @@ MAX_PRESSURE_PA: Final[float] = 5_000_000.0
 _INTERNAL_LIMIT: Final[int] = 42
 
 
+class FlowMode(StrEnum):
+    LIQUID = "liquid"
+    VAPOR = "vapor"
+
+
 @dataclass(frozen=True, slots=True)
 class PipeSpec:
     diameter_m: float
+    label: str = ""
     _secret: int = 0
 
     @property
@@ -101,19 +107,18 @@ def _helper(x: int) -> int:
     summary = sync_map.extract_module_contract(sample, tmp_path)
 
     assert summary.rel_path == "src/coolnet/core/sample.py"
-    assert summary.docstring_summary == "First paragraph of module docstring on two lines."
     assert summary.internal_imports == ("coolnet.core.units",)
     assert summary.external_imports == ("CoolProp",)
     assert summary.constants == ("MAX_PRESSURE_PA: Final[float] = 5000000.0",)
 
-    assert len(summary.classes) == 1
-    cls_text = summary.classes[0]
-    assert "@dataclass(frozen=True, slots=True) class PipeSpec" in cls_text
-    assert "diameter_m: float" in cls_text
-    assert "@property def radius_m(self) -> float" in cls_text
-    assert "def area_m2(self) -> float" in cls_text
-    assert "_secret" not in cls_text
-    assert "_private_method" not in cls_text
+    assert len(summary.classes) == 2
+    assert summary.classes[0] == "class FlowMode(StrEnum): LIQUID='liquid', VAPOR='vapor'"
+    cls_lines = summary.classes[1].splitlines()
+    assert cls_lines[0] == "dataclass PipeSpec: diameter_m: float, label: str = ''"
+    assert cls_lines[1] == "  @property def radius_m(self) -> float"
+    assert cls_lines[2] == "  def area_m2(self) -> float"
+    assert "_secret" not in summary.classes[1]
+    assert "_private_method" not in summary.classes[1]
 
     assert summary.functions == (
         "def compute_drop(flow_kg_s: float, /, length_m: float=10.0, "
@@ -124,16 +129,22 @@ def _helper(x: int) -> int:
 def test_build_repo_map_skips_missing_files_private_symbols_and_empty_init(
     tmp_path: Path,
 ) -> None:
-    """Verify physical file filtering, private symbol omission, and __init__.py handling."""
     _write(tmp_path / "pyproject.toml", "[project]\nname = 'coolnet'\n")
+    _write(tmp_path / "docs" / "status.md", "# Status\n")
+    _write(tmp_path / "docs" / "zeszyt_01_intro.md", "# Z1\n")
+    _write(tmp_path / "docs" / "zeszyt_02_thermo.md", "# Z2\n")
+    _write(tmp_path / "tests" / "test_alpha.py", "def test_ok() -> None:\n    assert True\n")
+    _write(tmp_path / "tests" / "test_beta.py", "def test_ok() -> None:\n    assert True\n")
     _write(tmp_path / "src" / "coolnet" / "core" / "__init__.py", '"""Empty init."""\n')
     _write(
         tmp_path / "src" / "coolnet" / "cli" / "__init__.py",
-        '"""CLI package."""\n\nCLI_VERSION = "1.0"\n',
+        '"""CLI package docstring."""\n\nCLI_VERSION = "1.0"\n',
     )
     _write(
         tmp_path / "src" / "coolnet" / "core" / "alpha.py",
-        """_INTERNAL_CONST = 123
+        '''"""Module docstring omitted in compact map."""
+
+_INTERNAL_CONST = 123
 PUBLIC_CONST = 456
 
 
@@ -143,23 +154,30 @@ def _helper() -> int:
 
 def public_fn(value: float) -> float:
     return value
-""",
+''',
     )
 
     markdown = sync_map.build_repo_map_markdown(tmp_path)
 
-    assert "`pyproject.toml`" in markdown
-    assert "`.gitignore`" not in markdown
-    assert "`scripts/" not in markdown
-    assert "### `src/coolnet/core/__init__.py`" not in markdown
-    assert "### `src/coolnet/cli/__init__.py`" in markdown
+    assert "- pyproject.toml" in markdown
+    assert "- .gitignore" not in markdown
+    assert "- scripts/" not in markdown
+    assert "- docs/status.md" in markdown
+    assert "- docs/zeszyt_*.md: 2 plikow" in markdown
+    assert "zeszyt_01_intro.md" not in markdown
+    assert "- tests/: 2 plikow" in markdown
+    assert "test_alpha.py" not in markdown
+    assert "Module docstring omitted in compact map." not in markdown
+    assert "CLI package docstring." not in markdown
+    assert "### src/coolnet/core/__init__.py" not in markdown
+    assert "### src/coolnet/cli/__init__.py" in markdown
     assert "CLI_VERSION = '1.0'" in markdown
     assert "PUBLIC_CONST = 456" in markdown
     assert "def public_fn(value: float) -> float" in markdown
     assert "_INTERNAL_CONST" not in markdown
     assert "_helper" not in markdown
-    assert markdown.index("### `src/coolnet/core/alpha.py`") < markdown.index(
-        "### `src/coolnet/cli/__init__.py`"
+    assert markdown.index("### src/coolnet/core/alpha.py") < markdown.index(
+        "### src/coolnet/cli/__init__.py"
     )
 
 
@@ -233,6 +251,7 @@ def test_property_determinism_idempotency_and_privacy(
         for fn_name in fn_names:
             assert f"def {fn_name}({params_sig}) -> float" in first_render
 
+        assert "Generated test module." not in first_render
         assert "_PRIVATE_CONST" not in first_render
         assert "_private_fn" not in first_render
 
@@ -241,10 +260,12 @@ def test_property_determinism_idempotency_and_privacy(
 
 
 def test_integration_real_repository_read_only() -> None:
-    """Read-only check against the actual CoolNet repository."""
     markdown = sync_map.build_repo_map_markdown(REPO_ROOT)
 
     assert "## 1. Struktura fizyczna repozytorium" in markdown
     assert "## 2. Zrealizowane moduły i kontrakty techniczne" in markdown
+    assert "- tests/: " in markdown
+    assert "tests/test_" not in markdown
+    assert "docs/zeszyt_01" not in markdown
     assert "src/coolnet/core/pipe_solver.py" in markdown
     assert "solve_pipe_segment_si" in markdown
