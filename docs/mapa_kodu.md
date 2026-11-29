@@ -61,7 +61,7 @@
 - src/coolnet/ui/session_controller.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 44 plikow
+- tests/: 45 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -848,6 +848,7 @@ class SchematicInspectorPanel(ttk.Frame)
   @property def inspector_mode(self) -> str
   @property def inspector_buffers(self) -> dict[str, InspectorFieldBuffer]
   @property def current_quick_fix(self) -> QuickFixSuggestion | None
+  def destroy(self) -> None
   def refresh(self) -> None
   def on_preferences_changed(self, old_prefs: DisplayPreferencesSI, new_prefs: DisplayPreferencesSI) -> None
   def set_field_text(self, field_name: str, new_text: str) -> None

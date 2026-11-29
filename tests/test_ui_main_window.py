@@ -5,7 +5,6 @@ import os
 import struct
 import time
 import tkinter as tk
-from collections.abc import Iterator
 from pathlib import Path
 
 import hypothesis.strategies as st
@@ -30,23 +29,6 @@ from coolnet.ui.schematic_canvas_v2 import SchematicCanvasV2
 from coolnet.ui.session_controller import ProjectSessionController, RecoveryChoice
 
 
-@pytest.fixture
-def tk_root() -> Iterator[tk.Tk]:
-    try:
-        root = tk.Tk()
-        root.withdraw()
-    except tk.TclError as exc:
-        pytest.skip(f"Tkinter display unavailable: {exc}")
-
-    try:
-        yield root
-    finally:
-        try:
-            root.destroy()
-        except tk.TclError:
-            pass
-
-
 def _default_zone_evaluator():
     return inspect.signature(ProjectSessionController.__init__).parameters[
         "zone_evaluator"
@@ -54,7 +36,13 @@ def _default_zone_evaluator():
 
 
 def test_workbench_switcher_and_v2_properties(tk_root: tk.Tk) -> None:
-    window = CoolNetMainWindow(tk_root, enable_background_timers=False)
+    proj = create_project_from_template_si(ProjectTemplateId.DX_SUCTION_BRANCHED)
+    session = ProjectSessionController(proj, auto_calculate_on_init=False)
+    window = CoolNetMainWindow(
+        tk_root,
+        session=session,
+        enable_background_timers=False,
+    )
     try:
         assert isinstance(window.canvas_widget, SchematicCanvasV2)
         assert window.active_module_key == "network"
@@ -71,6 +59,7 @@ def test_workbench_switcher_and_v2_properties(tk_root: tk.Tk) -> None:
         assert dlg.winfo_exists()
         dlg.destroy()
     finally:
+        session.close(discard_unsaved=True)
         window.destroy()
 
 
@@ -78,15 +67,17 @@ def test_inspector_no_rounding_drift_and_no_recalc_on_unit_switches(
     tk_root: tk.Tk,
 ) -> None:
     base_eval = _default_zone_evaluator()
-    eval_counter = {"calls": 0}
-
-    def counting_evaluator(zone: ProjectZoneSI):
-        eval_counter["calls"] += 1
-        return base_eval(zone)
-
     base_project = create_project_from_template_si(
         ProjectTemplateId.DX_SUCTION_BRANCHED
     )
+    # FIX: Reuse one real solver report to avoid 40x CoolProp runs in unit-switch UI test.
+    cached_report = base_eval(base_project.zones[0])
+    eval_counter = {"calls": 0}
+
+    def counting_evaluator(_zone: ProjectZoneSI):
+        eval_counter["calls"] += 1
+        return cached_report
+
     session = ProjectSessionController(
         base_project,
         debounce_s=0.005,
@@ -214,7 +205,13 @@ def test_templates_and_zone_switching_populate_tables(tk_root: tk.Tk) -> None:
 
 
 def test_inspector_localized_edit_undo_and_invalid_text(tk_root: tk.Tk) -> None:
-    window = CoolNetMainWindow(tk_root, enable_background_timers=False)
+    proj = create_project_from_template_si(ProjectTemplateId.DX_SUCTION_BRANCHED)
+    session = ProjectSessionController(proj, auto_calculate_on_init=False)
+    window = CoolNetMainWindow(
+        tk_root,
+        session=session,
+        enable_background_timers=False,
+    )
     try:
         window.session.wait_for_calculations(timeout=5.0)
         zone_id = window.session.active_zone_id
@@ -245,6 +242,7 @@ def test_inspector_localized_edit_undo_and_invalid_text(tk_root: tk.Tk) -> None:
         assert unchanged.length_m == orig_len
         assert "Blad" in window.status_text
     finally:
+        session.close(discard_unsaved=True)
         window.destroy()
 
 
@@ -252,25 +250,13 @@ def test_sync_selected_edge_elbows_to_bends_single_undo(tk_root: tk.Tk) -> None:
     seed_proj = create_project_from_template_si(
         ProjectTemplateId.DX_SUCTION_BRANCHED
     )
-    seed_session = ProjectSessionController(
-        seed_proj,
-        auto_calculate_on_init=False,
-    )
-    seed_win = CoolNetMainWindow(
-        tk_root,
-        session=seed_session,
-        enable_background_timers=False,
-    )
-    zone_id = seed_session.active_zone_id
-    assert zone_id is not None
-    zone0 = seed_session.project.get_zone(zone_id)
+    zone0 = seed_proj.zones[0]
+    zone_id = zone0.zone_id
     edge0 = zone0.edges[0]
     src0 = zone0.get_node(edge0.source_node_id)
     tgt0 = zone0.get_node(edge0.target_node_id)
     assert src0.canvas_pos is not None
     point_cls = type(src0.canvas_pos)
-    seed_session.close(discard_unsaved=True)
-    seed_win.destroy()
 
     src_placed = ProjectNodeSI(
         node_id=src0.node_id,
@@ -355,7 +341,13 @@ def test_sync_selected_edge_elbows_to_bends_single_undo(tk_root: tk.Tk) -> None:
 def test_diagnostic_center_navigation_switches_zone_and_centers(
     tk_root: tk.Tk,
 ) -> None:
-    window = CoolNetMainWindow(tk_root, enable_background_timers=False)
+    init_proj = create_project_from_template_si(ProjectTemplateId.EMPTY)
+    session = ProjectSessionController(init_proj, auto_calculate_on_init=False)
+    window = CoolNetMainWindow(
+        tk_root,
+        session=session,
+        enable_background_timers=False,
+    )
     try:
         proj = window.load_template(ProjectTemplateId.DX_THREE_ZONE_SYSTEM)
         first_zone = proj.zones[0]
@@ -395,6 +387,7 @@ def test_diagnostic_center_navigation_switches_zone_and_centers(
         if target.target_kind == DiagnosticTargetKind.NODE and target.target_id:
             assert target.target_id in window.session.selection.selected_node_ids
     finally:
+        session.close(discard_unsaved=True)
         window.destroy()
 
 
@@ -446,7 +439,13 @@ def test_autosave_recovery_and_unsaved_close_guards(
         setup_sess.close(discard_unsaved=False)
         return autosave_file
 
-    window = CoolNetMainWindow(tk_root, enable_background_timers=False)
+    init_proj = create_project_from_template_si(ProjectTemplateId.EMPTY)
+    session = ProjectSessionController(init_proj, auto_calculate_on_init=False)
+    window = CoolNetMainWindow(
+        tk_root,
+        session=session,
+        enable_background_timers=False,
+    )
     try:
         _prepare_saved_and_newer_autosave()
         restored = window.open_project_path(
@@ -491,14 +490,22 @@ def test_autosave_recovery_and_unsaved_close_guards(
         assert window.request_close(unsaved_resolver=lambda: "discard") is True
         assert not dirty_autosave.exists()
     finally:
+        session.close(discard_unsaved=True)
         window.destroy()
 
 
 def test_quick_calculator_tab_delegates_to_sandbox(tk_root: tk.Tk) -> None:
-    window = CoolNetMainWindow(tk_root, enable_background_timers=False)
+    proj = create_project_from_template_si(ProjectTemplateId.DX_SUCTION_BRANCHED)
+    session = ProjectSessionController(proj, auto_calculate_on_init=False)
+    window = CoolNetMainWindow(
+        tk_root,
+        session=session,
+        enable_background_timers=False,
+    )
     try:
         output = window.run_quick_calculator()
         assert output.ok is True
         assert len(output.report_text.strip()) > 0
     finally:
+        session.close(discard_unsaved=True)
         window.destroy()

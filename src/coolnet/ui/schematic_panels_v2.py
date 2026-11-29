@@ -247,6 +247,13 @@ class SchematicInspectorPanel(ttk.Frame):
     def _clear_body(self) -> None:
         self._updating_vars = True
         try:
+            # FIX: Break StringVar trace reference cycles before Tcl teardown.
+            for var in self._string_vars.values():
+                for mode, cb_name in var.trace_info():
+                    try:
+                        var.trace_remove(mode, cb_name)
+                    except tk.TclError:
+                        pass
             for child in list(self._body.winfo_children()):
                 child.destroy()
             self._buffers.clear()
@@ -261,6 +268,16 @@ class SchematicInspectorPanel(ttk.Frame):
             self._current_quick_fix = None
         finally:
             self._updating_vars = False
+
+    def destroy(self) -> None:
+        try:
+            self._clear_body()
+        except tk.TclError:
+            pass
+        try:
+            super().destroy()
+        except tk.TclError:
+            pass
 
     def _resolve_mode(self, zone: ProjectZoneSI | None) -> str:
         if zone is None:

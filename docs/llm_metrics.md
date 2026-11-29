@@ -20,11 +20,13 @@
 | 2026-11-29 18:55 | FEAT-M5-05_krok_5_8b | Tester | Sredni | default | 2 | 1605 | 14196 | - | FAIL | src\coolnet\ui\main_window.py; src\coolnet\ui\__init__.py; tests\test_m5_acceptance.py | Poprawka static __all__ PEP 562, seed quick_pipe ze strefy i E501/dobor rury w test_m5_acceptance |
 | 2026-11-29 18:58 | FEAT-M5-05_krok_5_8b | Tester | Sredni | default | 2 | 3249 | 30878 | - | FAIL | src\coolnet\ui\main_window.py; src\coolnet\ui\__init__.py; src\coolnet\cli\main.py; tests\test_ui_main_window.py; tests\test_cli.py; tests\test_m5_acceptance.py | Weryfikacja bramki koncowej M5 po poprawkach |
 | 2026-11-29 19:02 | FEAT-M5-05_krok_5_8b | Tester | Sredni | default | 3 | 327 | 2822 | - | OK | tests\test_m5_acceptance.py | Dobor rozwiazywalnej rury wywolujacej Quick-Fix zamiast AcousticChokingError na 1/4 cala |
+| 2026-11-29 19:28 | krok_5_8c_warn_perf | Tester | Sredni | default | 1 | 2241 | 22196 | - | FAIL | tests\conftest.py; tests\test_ui_main_window.py; tests\test_ui_canvas_widget.py; tests\test_ui_module_panels.py; tests\test_ui_schematic_canvas_v2.py; tests\test_ui_schematic_panels_v2.py | Shared session tk_root with main-thread GC cleanup, session.close() in canvas tests, optimized UI Hypothesis loops |
+| 2026-11-29 19:40 | krok_5_8c_warn_perf | Tester | Sredni | default | 2 | 4474 | 61065 | - | OK | src\coolnet\ui\schematic_panels_v2.py; tests\conftest.py; tests\test_ui_main_window.py; tests\test_ui_canvas_widget.py; tests\test_ui_module_panels.py; tests\test_ui_schematic_canvas_v2.py; tests\test_ui_schematic_panels_v2.py; docs\mapa_kodu.md | Break StringVar trace cycles in SchematicInspectorPanel.destroy, remove redundant CoolProp init runs in UI tests, sync mapa_kodu.md |
 
 ## Podsumowanie wedlug modelu
 
 | Model | Sesje | Poprawki | Linie_kodu | Suma_tok_est | Srednio_tok | Sr_myslenie_s |
 |---|---:|---:|---:|---:|---:|---:|
-| Sredni | 9 | 13 | 21143 | 207163 | 23018 | - |
+| Sredni | 11 | 16 | 27858 | 290424 | 26402 | - |
 | Carbon | 6 | 15 | 11301 | 117115 | 19519 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |

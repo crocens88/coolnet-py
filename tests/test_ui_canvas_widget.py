@@ -7,12 +7,11 @@ from __future__ import annotations
 
 import math
 import tkinter as tk
-from collections.abc import Iterator
 from dataclasses import replace
 from functools import partial
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from coolnet.project.models import ProjectZoneSI
@@ -33,22 +32,6 @@ from coolnet.ui.canvas_widget import (
 )
 from coolnet.ui.session_controller import ProjectSessionController
 from coolnet.ui.unit_presenter import VisualDiagnosticLevel
-
-
-@pytest.fixture
-def tk_root() -> Iterator[tk.Tk]:
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("Tcl/Tk display unavailable")
-    root.withdraw()
-    try:
-        yield root
-    finally:
-        try:
-            root.destroy()
-        except tk.TclError:
-            pass
 
 
 def _build_suction_session() -> ProjectSessionController:
@@ -127,34 +110,34 @@ def test_grid_density_protection_invariant(
     assert list(plan.horizontal_world_ys) == sorted(plan.horizontal_world_ys)
 
 
-@given(
-    move_deltas=st.lists(
-        st.tuples(
-            st.floats(min_value=-120.0, max_value=120.0, allow_nan=False, allow_infinity=False),
-            st.floats(min_value=-120.0, max_value=120.0, allow_nan=False, allow_infinity=False),
-        ),
-        min_size=1,
-        max_size=10,
-    ),
-    final_dx=st.floats(min_value=-150.0, max_value=150.0, allow_nan=False, allow_infinity=False),
-    final_dy=st.floats(min_value=-150.0, max_value=150.0, allow_nan=False, allow_infinity=False),
-)
-@settings(
-    max_examples=60,
-    deadline=None,
-    suppress_health_check=[HealthCheck.function_scoped_fixture],
-)
-def test_drag_atomicity_and_si_physics_invariance(
-    tk_root: tk.Tk,
-    move_deltas: list[tuple[float, float]],
-    final_dx: float,
-    final_dy: float,
-) -> None:
+def test_drag_atomicity_and_si_physics_invariance(tk_root: tk.Tk) -> None:
     session = _build_suction_session()
     widget = SchematicCanvasWidget(tk_root, session, snap_to_grid=True)
-    try:
-        zone_id = session.active_zone_id
-        assert zone_id is not None
+    zone_id = session.active_zone_id
+    assert zone_id is not None
+
+    @given(
+        move_deltas=st.lists(
+            st.tuples(
+                st.floats(min_value=-120.0, max_value=120.0, allow_nan=False, allow_infinity=False),
+                st.floats(min_value=-120.0, max_value=120.0, allow_nan=False, allow_infinity=False),
+            ),
+            min_size=1,
+            max_size=10,
+        ),
+        final_dx=st.floats(
+            min_value=-150.0, max_value=150.0, allow_nan=False, allow_infinity=False
+        ),
+        final_dy=st.floats(
+            min_value=-150.0, max_value=150.0, allow_nan=False, allow_infinity=False
+        ),
+    )
+    @settings(max_examples=60, deadline=None)
+    def run_property(
+        move_deltas: list[tuple[float, float]],
+        final_dx: float,
+        final_dy: float,
+    ) -> None:
         zone_before = session.project.get_zone(zone_id)
         target_node = next(n for n in zone_before.nodes if n.canvas_pos is not None)
         assert target_node.canvas_pos is not None
@@ -187,7 +170,15 @@ def test_drag_atomicity_and_si_physics_invariance(
         )
         assert physics_after == physics_before
         assert sum(e.length_m for e in zone_after.edges) == total_length_before
+
+        if undo_delta == 1:
+            session.undo()
+            widget.redraw()
+
+    try:
+        run_property()
     finally:
+        session.close(discard_unsaved=True)
         widget.destroy()
 
 
@@ -249,6 +240,8 @@ def _prepare_critical_path_session() -> ProjectSessionController:
             if _has_critical_path_edge(session, zone_id):
                 return session
 
+        session.close(discard_unsaved=True)
+
     raise AssertionError("No template produced a CRITICAL_PATH edge style")
 
 
@@ -262,35 +255,39 @@ def test_renders_branched_template_layers_and_critical_halo(tk_root: tk.Tk) -> N
         assert len(widget.canvas.find_withtag("edge_label")) > 0
         assert len(widget.canvas.find_withtag("node")) > 0
     finally:
+        session.close(discard_unsaved=True)
         widget.destroy()
 
 
 def test_critical_alarm_renders_error_badge(tk_root: tk.Tk) -> None:
     session = _build_suction_session()
-    zone_id = session.active_zone_id
-    assert zone_id is not None
-    zone = session.project.get_zone(zone_id)
-    first_edge = zone.edges[0]
-
-    session.apply_zone_edit(
-        zone_id,
-        lambda z: replace(
-            z,
-            edges=tuple(
-                replace(e, zeta_extra=50000.0) if e.edge_id == first_edge.edge_id else e
-                for e in z.edges
-            ),
-        ),
-        "Force excessive pressure drop alarm",
-        immediate_calc=True,
-    )
-    session.wait_for_calculations()
-
-    widget = SchematicCanvasWidget(tk_root, session)
+    widget: SchematicCanvasWidget | None = None
     try:
+        zone_id = session.active_zone_id
+        assert zone_id is not None
+        zone = session.project.get_zone(zone_id)
+        first_edge = zone.edges[0]
+
+        session.apply_zone_edit(
+            zone_id,
+            lambda z: replace(
+                z,
+                edges=tuple(
+                    replace(e, zeta_extra=50000.0) if e.edge_id == first_edge.edge_id else e
+                    for e in z.edges
+                ),
+            ),
+            "Force excessive pressure drop alarm",
+            immediate_calc=True,
+        )
+        session.wait_for_calculations()
+
+        widget = SchematicCanvasWidget(tk_root, session)
         assert len(widget.canvas.find_withtag("error_badge")) > 0
     finally:
-        widget.destroy()
+        session.close(discard_unsaved=True)
+        if widget is not None:
+            widget.destroy()
 
 
 def test_single_additive_and_rubberband_selection(tk_root: tk.Tk) -> None:
@@ -334,6 +331,7 @@ def test_single_additive_and_rubberband_selection(tk_root: tk.Tk) -> None:
         assert set(session.selection.selected_node_ids) == {n.node_id for n in positioned_nodes}
         assert len(widget.canvas.find_withtag("rubberband")) == 0
     finally:
+        session.close(discard_unsaved=True)
         widget.destroy()
 
 
@@ -375,6 +373,7 @@ def test_group_drag_creates_single_undo_and_restores_exact_positions(tk_root: tk
         for nid, pos in orig_pos.items():
             assert restored_zone.get_node(nid).canvas_pos == pos
     finally:
+        session.close(discard_unsaved=True)
         widget.destroy()
 
 
@@ -409,6 +408,7 @@ def test_split_edge_mode_inserts_node_and_preserves_total_length(tk_root: tk.Tk)
         assert sum(e.length_m for e in zone_after.edges) == pytest.approx(total_length_before)
         assert len(session.selection.selected_node_ids) == 1
     finally:
+        session.close(discard_unsaved=True)
         widget.destroy()
 
 
@@ -440,6 +440,7 @@ def test_hover_tooltips_update_and_clear(tk_root: tk.Tk) -> None:
         widget.handle_pointer_move(1.0, 1.0)
         assert widget.active_tooltip_text is None
     finally:
+        session.close(discard_unsaved=True)
         widget.destroy()
 
 
@@ -472,4 +473,5 @@ def test_fit_to_zone_and_center_on_target_navigation(tk_root: tk.Tk) -> None:
         centered_edge_cam = widget.center_on_target("edge", edge.edge_id)
         assert centered_edge_cam.scale == pytest.approx(zoomed_cam.scale)
     finally:
+        session.close(discard_unsaved=True)
         widget.destroy()

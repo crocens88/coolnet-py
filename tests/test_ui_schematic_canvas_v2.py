@@ -5,11 +5,9 @@
 
 from __future__ import annotations
 
-import gc
 import math
 import time
 import tkinter as tk
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -37,21 +35,6 @@ from coolnet.ui.workbench_helpers import (
     infer_node_symbol_kind,
     suggest_quick_fix_pipe,
 )
-
-
-@pytest.fixture
-def tk_root() -> Iterator[tk.Tk]:
-    try:
-        root = tk.Tk()
-    except tk.TclError as exc:
-        pytest.skip(f"Tkinter niedostepny w tym srodowisku: {exc}")
-    root.withdraw()
-    try:
-        yield root
-    finally:
-        root.update_idletasks()
-        root.destroy()
-        gc.collect()
 
 
 def _active_zone(session: ProjectSessionController) -> ProjectZoneSI:

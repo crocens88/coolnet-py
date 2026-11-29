@@ -36,32 +36,6 @@ from coolnet.ui.module_panels import (
 from coolnet.ui.session_controller import ProjectSessionController
 
 
-@pytest.fixture(scope="module")
-def _shared_tk_root() -> Iterator[tk.Tk]:
-    """Create a single withdrawn Tk interpreter per test module."""
-    try:
-        root = tk.Tk()
-        root.withdraw()
-    except tk.TclError as exc:
-        pytest.skip(f"Tcl/Tk unavailable in this environment: {exc}")
-    try:
-        yield root
-    finally:
-        with contextlib.suppress(tk.TclError):
-            root.destroy()
-
-
-@pytest.fixture
-def tk_root(_shared_tk_root: tk.Tk) -> Iterator[tk.Tk]:
-    """Provide a clean withdrawn Tk root and destroy child widgets after each test."""
-    try:
-        yield _shared_tk_root
-    finally:
-        for child in list(_shared_tk_root.winfo_children()):
-            with contextlib.suppress(tk.TclError):
-                child.destroy()
-
-
 @pytest.fixture
 def catalog_repo() -> CatalogRepository:
     """Provide the default CoolNet factory catalog repository."""

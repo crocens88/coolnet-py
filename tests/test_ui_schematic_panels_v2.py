@@ -8,7 +8,6 @@ from __future__ import annotations
 import gc
 import time
 import tkinter as tk
-from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 
@@ -32,23 +31,6 @@ from coolnet.ui.session_controller import (
     SessionSelectionState,
 )
 from coolnet.ui.unit_presenter import parse_localized_float
-
-
-@pytest.fixture
-def tk_root() -> Iterator[tk.Tk]:
-    try:
-        root = tk.Tk()
-    except tk.TclError as exc:
-        pytest.skip(f"Tkinter display unavailable: {exc}")
-    root.withdraw()
-    try:
-        yield root
-    finally:
-        for child in list(root.winfo_children()):
-            child.destroy()
-        root.update_idletasks()
-        root.destroy()
-        gc.collect()
 
 
 def _wait_for_session_calc(session: ProjectSessionController, timeout_s: float = 5.0) -> None:
