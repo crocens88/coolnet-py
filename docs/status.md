@@ -17,11 +17,11 @@ Aplikacja inżynierska w Pythonie 3.12+ do obliczeń hydraulicznych, termodynami
 - [x] **Etap M3 / Zeszyt 06 (Topologia, bilans, solver i diagnostyka rozgałęzionej sieci strefy)** — ukończony i odebrany (`342 passed`, `v0.3.0-m3`).
 - [x] **Etap M4 / Zeszyt 07 (Model projektu wielostrefowego, trwałość `.coolnet.json`, autozapis, szablony, Undo/Redo i raport CLI sieci)** — ukończony i odebrany (`414 passed in 23.44s`, `v0.4.0-m4`).
 - [ ] **Etap M5 / Zeszyt 08 — część GUI (`tkinter` + `ttk`, proste i funkcjonalne okno robocze, płótno schematu, jednostki w locie i diagnostyka)** — Zeszyt 08 zatwierdzony, plan realizacji w falach (DAG):
-  - **Fala 1 (równoległa — 3 niezależne bezokienkowe moduły fundamentowe UI) — UKOŃCZONA (`458 passed`):**
+  - **Fala 1 (równoległa — 3 niezależne bezokienkowe moduły fundamentowe UI) — UKOŃCZONA (`458 passed`, commit `c659f0b`):**
     - [x] Krok 5.1 (`Programista`, `Średni`): `src/coolnet/ui/canvas_geometry.py` + `tests/test_ui_canvas_geometry.py`
     - [x] Krok 5.3 (`Programista`, `Średni`): `src/coolnet/ui/unit_presenter.py` + `tests/test_ui_unit_presenter.py`
     - [x] Krok 5.4 (`Programista`, `Średni`): `src/coolnet/ui/calc_coordinator.py` + `tests/test_ui_calc_coordinator.py`
-  - **Fala 2 (równoległa — edycja graficzna i kontroler sesji) — UKOŃCZONA (`473 passed`):**
+  - **Fala 2 (równoległa — edycja graficzna i kontroler sesji) — UKOŃCZONA (`473 passed`, commit `0769b73`):**
     - [x] Krok 5.2 (`Programista`, `Neon — rozszerzony`): `src/coolnet/ui/graph_editing.py` + `tests/test_ui_graph_editing.py`
     - [x] Krok 5.5 (`Programista`, `Neon — rozszerzony`): `src/coolnet/ui/session_controller.py` + `tests/test_ui_session_controller.py`
   - **Fala 3 (sekwencyjna powłoka okienkowa `tkinter` + `ttk`):**
@@ -47,4 +47,4 @@ Aplikacja inżynierska w Pythonie 3.12+ do obliczeń hydraulicznych, termodynami
 - *(Brak).*
 
 ## 6. Następny krok
-1. Zrealizować **Krok 5.6** (`src/coolnet/ui/canvas_widget.py` + `tests/test_ui_canvas_widget.py`), a po jego odbiorze wystawić **Krok 5.7** (`main_window.py`).
+1. Zrealizować **Krok 5.6** (`src/coolnet/ui/canvas_widget.py` + `tests/test_ui_canvas_widget.py` na modelu `Neon — rozszerzony`), odebrać `RAPORT DLA BOSSA`, a następnie wystawić **Krok 5.7** (`main_window.py`).
