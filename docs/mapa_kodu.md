@@ -47,7 +47,11 @@
 - `src/coolnet/core/validation.py`
 - `src/coolnet/gui_sandbox.py`
 - `src/coolnet/project/__init__.py`
+- `src/coolnet/project/history.py`
 - `src/coolnet/project/models.py`
+- `src/coolnet/project/persistence.py`
+- `src/coolnet/project/runner.py`
+- `src/coolnet/project/templates.py`
 - `tests/test_catalog_factory_data.py`
 - `tests/test_catalog_losses.py`
 - `tests/test_catalog_models.py`
@@ -66,7 +70,11 @@
 - `tests/test_offline_tables.py`
 - `tests/test_pipe_sizing.py`
 - `tests/test_pipe_solver.py`
+- `tests/test_project_history.py`
 - `tests/test_project_models.py`
+- `tests/test_project_persistence.py`
+- `tests/test_project_runner.py`
+- `tests/test_project_templates.py`
 - `tests/test_refrigeration_diag.py`
 - `tests/test_secondary_fluids.py`
 - `tests/test_sync_map.py`
@@ -1150,6 +1158,35 @@ Punkt wejścia pakietu CLI umożliwiający wywołanie `python -m coolnet.cli`.
   - `def format_run_report(payload: Mapping[str, Any]) -> str`
   - `def run_cli(argv: Sequence[str] | None=None, *, stdout: TextIO | None=None, stderr: TextIO | None=None) -> int`
 
+### `src/coolnet/project/history.py`
+Deterministic undo/redo and transaction history manager for CoolNetProjectSI.
+- **Importy wewnętrzne:** `coolnet.project.models`
+- **Stałe:**
+  - `DEFAULT_HISTORY_MAX_DEPTH: Final[int] = 100`
+- **Klasy:**
+  - `class ProjectHistoryError(RuntimeError)`
+  - `@dataclass(frozen=True, slots=True) class HistoryEntry`
+    - `revision_id: int`
+    - `description: str`
+  - `class ProjectHistoryManager`
+    - `def __init__(self, initial_project: CoolNetProjectSI, *, max_depth: int=DEFAULT_HISTORY_MAX_DEPTH) -> None`
+    - `@property def current(self) -> CoolNetProjectSI`
+    - `@property def revision_id(self) -> int`
+    - `@property def saved_revision_id(self) -> int`
+    - `@property def max_depth(self) -> int`
+    - `@property def is_dirty(self) -> bool`
+    - `@property def can_undo(self) -> bool`
+    - `@property def can_redo(self) -> bool`
+    - `@property def in_transaction(self) -> bool`
+    - `@property def undo_entries(self) -> tuple[HistoryEntry, ...]`
+    - `@property def redo_entries(self) -> tuple[HistoryEntry, ...]`
+    - `def commit_state(self, new_project: CoolNetProjectSI, description: str) -> CoolNetProjectSI`
+    - `def apply(self, operation: Callable[[CoolNetProjectSI], CoolNetProjectSI], description: str) -> CoolNetProjectSI`
+    - `def undo(self) -> CoolNetProjectSI`
+    - `def redo(self) -> CoolNetProjectSI`
+    - `def mark_saved(self) -> None`
+    - `@contextmanager def transaction(self, description: str) -> Iterator[None]`
+
 ### `src/coolnet/project/models.py`
 Niemutowalny model dokumentu projektu wielostrefowego CoolNet (układ SI, Poziom A).
 - **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.core.hydraulics`, `coolnet.core.network_balance`, `coolnet.core.network_solver`, `coolnet.core.network_topology`, `coolnet.core.pipe_solver`, `coolnet.core.refrigeration_diag`, `coolnet.core.units`, `coolnet.core.validation`
@@ -1243,6 +1280,84 @@ Niemutowalny model dokumentu projektu wielostrefowego CoolNet (układ SI, Poziom
   - `def add_project_zone(project: CoolNetProjectSI, zone: ProjectZoneSI, *, now_utc: str | None=None) -> CoolNetProjectSI`
   - `def replace_project_zone(project: CoolNetProjectSI, zone: ProjectZoneSI, *, now_utc: str | None=None) -> CoolNetProjectSI`
   - `def remove_project_zone(project: CoolNetProjectSI, zone_id: str, *, now_utc: str | None=None) -> CoolNetProjectSI`
+
+### `src/coolnet/project/persistence.py`
+Project persistence (.coolnet.json), schema migration, and atomic autosave.
+- **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.core.hydraulics`, `coolnet.core.network_balance`, `coolnet.core.network_solver`, `coolnet.core.network_topology`, `coolnet.core.pipe_solver`, `coolnet.core.refrigeration_diag`, `coolnet.core.secondary_fluids`, `coolnet.core.thermo`, `coolnet.project.models`
+- **Stałe:**
+  - `MIN_MIGRATABLE_SCHEMA_VERSION: Final[int] = 0`
+  - `AUTOSAVE_SUFFIX: Final[str] = '.coolnet.autosave.json'`
+- **Klasy:**
+  - `class ProjectPersistenceError(ValueError)`
+    - `def __init__(self, message: str, *, field_path: str | None=None) -> None`
+  - `class UnsupportedSchemaVersionError(ProjectPersistenceError)`
+- **Funkcje:**
+  - `def migrate_project_payload(payload: Mapping[str, Any]) -> dict[str, Any]`
+  - `def project_to_dict(project: CoolNetProjectSI) -> dict[str, Any]`
+  - `def project_from_dict(payload: Mapping[str, Any]) -> CoolNetProjectSI`
+  - `def project_to_json(project: CoolNetProjectSI) -> str`
+  - `def project_from_json(raw_json: str) -> CoolNetProjectSI`
+  - `def get_autosave_path(project_path: Path | str) -> Path`
+  - `def save_project_file(project: CoolNetProjectSI, path: Path | str, *, clear_autosave: bool=True) -> Path`
+  - `def load_project_file(path: Path | str) -> CoolNetProjectSI`
+  - `def save_autosave_file(project: CoolNetProjectSI, project_path: Path | str) -> Path`
+  - `def has_autosave_file(project_path: Path | str) -> bool`
+  - `def load_autosave_file(project_path: Path | str) -> CoolNetProjectSI`
+  - `def discard_autosave_file(project_path: Path | str) -> bool`
+
+### `src/coolnet/project/runner.py`
+Level-B readiness validation and calculation bridge for CoolNet projects (SI units).
+- **Importy wewnętrzne:** `coolnet.catalog.models`, `coolnet.core.hydraulics`, `coolnet.core.network_balance`, `coolnet.core.network_diagnostics`, `coolnet.core.network_solver`, `coolnet.core.network_topology`, `coolnet.core.refrigeration_diag`, `coolnet.core.secondary_fluids`, `coolnet.core.thermo`, `coolnet.core.validation`, `coolnet.project.models`
+- **Klasy:**
+  - `class ZoneRunStatus(StrEnum)`
+    - `SOLVED = 'solved'`
+    - `NOT_READY = 'not_ready'`
+    - `FAILED = 'failed'`
+  - `@dataclass(frozen=True, slots=True) class ZoneCalculationReportSI`
+    - `zone_id: str`
+    - `zone_name: str`
+    - `zone_type: PipelineZone`
+    - `status: ZoneRunStatus`
+    - `validated_network: ValidatedZoneNetworkSI | None = None`
+    - `solution: ZoneNetworkSolverResultSI | None = None`
+    - `diagnostics: ZoneNetworkDiagnosticsResultSI | None = None`
+    - `issues: tuple[ValidationIssue, ...] = ()`
+    - `error_message: str | None = None`
+  - `@dataclass(frozen=True, slots=True) class ProjectCalculationReportSI`
+    - `project_id: str`
+    - `project_name: str`
+    - `zone_reports: tuple[ZoneCalculationReportSI, ...]`
+    - `solved_count: int`
+    - `not_ready_count: int`
+    - `failed_count: int`
+    - `is_all_solved: bool`
+    - `is_all_diagnostics_ok: bool`
+    - `def get_zone_report(self, zone_id: str) -> ZoneCalculationReportSI`
+- **Funkcje:**
+  - `def check_zone_readiness_si(zone: ProjectZoneSI) -> tuple[ValidationIssue, ...]`
+  - `def build_zone_network_input_si(zone: ProjectZoneSI) -> ZoneNetworkInputSI`
+  - `def evaluate_project_zone_si(zone: ProjectZoneSI) -> ZoneCalculationReportSI`
+  - `def evaluate_project_si(project: CoolNetProjectSI) -> ProjectCalculationReportSI`
+
+### `src/coolnet/project/templates.py`
+Factory project templates and reference SI network layouts for CoolNet.
+- **Importy wewnętrzne:** `coolnet.catalog.factory_data`, `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.core.network_balance`, `coolnet.core.network_solver`, `coolnet.core.network_topology`, `coolnet.core.pipe_solver`, `coolnet.core.refrigeration_diag`, `coolnet.core.secondary_fluids`, `coolnet.project.models`
+- **Klasy:**
+  - `class ProjectTemplateId(StrEnum)`
+    - `EMPTY = 'empty'`
+    - `DX_SUCTION_BRANCHED = 'dx_suction_branched'`
+    - `DX_LIQUID_BRANCHED = 'dx_liquid_branched'`
+    - `DX_THREE_ZONE_SYSTEM = 'dx_three_zone_system'`
+    - `GLYCOL_SECONDARY_BRANCHED = 'glycol_secondary_branched'`
+  - `@dataclass(frozen=True, slots=True) class ProjectTemplateInfo`
+    - `template_id: ProjectTemplateId`
+    - `title: str`
+    - `description: str`
+    - `zone_count: int`
+- **Funkcje:**
+  - `def list_factory_templates() -> tuple[ProjectTemplateInfo, ...]`
+  - `def create_project_from_template_si(template_id: ProjectTemplateId | str, *, name: str | None=None, author: str='', description: str | None=None, project_id: str | None=None, now_utc: str | None=None, repo: CatalogRepository | None=None) -> CoolNetProjectSI`
+  - `def export_project_as_template_si(project: CoolNetProjectSI, *, name: str | None=None, author: str='', description: str | None=None, project_id: str | None=None, now_utc: str | None=None) -> CoolNetProjectSI`
 
 ### `src/coolnet/gui_sandbox.py`
 - **Importy wewnętrzne:** `coolnet.catalog.factory_data`, `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.cli.main`, `coolnet.core.hydraulics`, `coolnet.core.pipe_solver`, `coolnet.core.secondary_fluids`, `coolnet.core.thermo`, `coolnet.core.units`, `coolnet.core.validation`
