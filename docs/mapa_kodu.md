@@ -55,7 +55,9 @@
 - `src/coolnet/project/templates.py`
 - `src/coolnet/ui/calc_coordinator.py`
 - `src/coolnet/ui/canvas_geometry.py`
+- `src/coolnet/ui/canvas_widget.py`
 - `src/coolnet/ui/graph_editing.py`
+- `src/coolnet/ui/main_window.py`
 - `src/coolnet/ui/session_controller.py`
 - `src/coolnet/ui/unit_presenter.py`
 - `tests/test_catalog_factory_data.py`
@@ -89,7 +91,9 @@
 - `tests/test_two_phase.py`
 - `tests/test_ui_calc_coordinator.py`
 - `tests/test_ui_canvas_geometry.py`
+- `tests/test_ui_canvas_widget.py`
 - `tests/test_ui_graph_editing.py`
+- `tests/test_ui_main_window.py`
 - `tests/test_ui_session_controller.py`
 - `tests/test_ui_unit_presenter.py`
 - `tests/test_units.py`
@@ -1490,6 +1494,64 @@ Pure 2D canvas geometry, camera transforms, orthogonal routing, and hit-testing.
   - `def split_polyline_at_alpha(polyline: Sequence[CanvasPoint2D], alpha: float) -> tuple[CanvasPoint2D, tuple[CanvasPoint2D, ...], tuple[CanvasPoint2D, ...]]`
   - `def hit_test_zone(camera: Camera2D, zone: ProjectZoneSI, screen_point: CanvasPoint2D, *, hit_radius_px: float=DEFAULT_HIT_RADIUS_PX, node_radius_world: float=DEFAULT_NODE_RADIUS_WORLD, grid_step: float | None=DEFAULT_GRID_STEP) -> HitTestResult`
 
+### `src/coolnet/ui/canvas_widget.py`
+Thin, deterministic tk.Canvas schematic widget for CoolNet SI zones.
+- **Importy wewnętrzne:** `coolnet.core.network_topology`, `coolnet.project.models`, `coolnet.ui.canvas_geometry`, `coolnet.ui.graph_editing`, `coolnet.ui.session_controller`, `coolnet.ui.unit_presenter`
+- **Stałe:**
+  - `MIN_GRID_PIXEL_SPACING: Final[float] = 10.0`
+  - `DEFAULT_CANVAS_WIDTH_PX: Final[int] = 800`
+  - `DEFAULT_CANVAS_HEIGHT_PX: Final[int] = 560`
+  - `ZOOM_STEP_FACTOR: Final[float] = 1.15`
+  - `CRITICAL_HALO_EXTRA_WIDTH_PX: Final[float] = 5.0`
+  - `CRITICAL_HALO_COLOR_HEX: Final[str] = '#BAE6FD'`
+  - `SELECTION_HIGHLIGHT_COLOR_HEX: Final[str] = '#2563EB'`
+  - `RUBBERBAND_OUTLINE_HEX: Final[str] = '#2563EB'`
+  - `CANVAS_BG_HEX: Final[str] = '#FAFAFA'`
+  - `GRID_LINE_HEX: Final[str] = '#E5E7EB'`
+  - `GRID_MAJOR_LINE_HEX: Final[str] = '#D1D5DB'`
+- **Klasy:**
+  - `class CanvasWidgetError(ValueError)`
+  - `class CanvasInteractionMode(StrEnum)`
+    - `SELECT = 'select'`
+    - `PAN = 'pan'`
+    - `SPLIT_EDGE = 'split_edge'`
+  - `@dataclass(frozen=True, slots=True) class GridRenderPlan`
+    - `effective_step_world: float`
+    - `pixel_spacing: float`
+    - `vertical_world_xs: tuple[float, ...]`
+    - `horizontal_world_ys: tuple[float, ...]`
+  - `class SchematicCanvasWidget(ttk.Frame)`
+    - `def __init__(self, master: tk.Misc, session: ProjectSessionController, *, width: int=DEFAULT_CANVAS_WIDTH_PX, height: int=DEFAULT_CANVAS_HEIGHT_PX, grid_step: float=DEFAULT_GRID_STEP, snap_to_grid: bool=True, show_grid: bool=True, on_selection_changed: Callable[[SessionSelectionState], None] | None=None, on_zone_edited: Callable[[str], None] | None=None, on_error: Callable[[str], None] | None=None) -> None`
+    - `@property def canvas(self) -> tk.Canvas`
+    - `@property def session(self) -> ProjectSessionController`
+    - `@property def camera(self) -> Camera2D`
+    - `@property def mode(self) -> CanvasInteractionMode`
+    - `@property def grid_step(self) -> float`
+    - `@property def snap_to_grid(self) -> bool`
+    - `@property def show_grid(self) -> bool`
+    - `@property def is_dragging(self) -> bool`
+    - `@property def active_tooltip_text(self) -> str | None`
+    - `def set_mode(self, mode: CanvasInteractionMode) -> None`
+    - `def set_snap_to_grid(self, enabled: bool) -> None`
+    - `def set_show_grid(self, enabled: bool) -> None`
+    - `def set_grid_step(self, step: float) -> None`
+    - `def set_camera(self, camera: Camera2D) -> None`
+    - `def viewport_size_px(self) -> tuple[float, float]`
+    - `def ensure_active_zone_positions(self, *, record_history: bool=False) -> bool`
+    - `def fit_to_zone(self) -> Camera2D`
+    - `def center_on_target(self, target_kind: str, target_id: str | None) -> Camera2D`
+    - `def zoom_at_screen_point(self, zoom_factor: float, x_px: float, y_px: float) -> Camera2D`
+    - `def pan_by_pixels(self, dx_px: float, dy_px: float) -> Camera2D`
+    - `def split_edge_at(self, edge_id: str, *, alpha: float=0.5) -> EdgeSplitResult | None`
+    - `def handle_pointer_down(self, x_px: float, y_px: float, *, additive: bool=False) -> HitTestResult`
+    - `def handle_pointer_move(self, x_px: float, y_px: float) -> None`
+    - `def handle_pointer_up(self, x_px: float, y_px: float, *, additive: bool=False) -> None`
+    - `def delete_selected_elements(self) -> bool`
+    - `def redraw(self) -> None`
+    - `def destroy(self) -> None`
+- **Funkcje:**
+  - `def compute_grid_render_plan(camera: Camera2D, viewport_width_px: float, viewport_height_px: float, *, base_grid_step: float=DEFAULT_GRID_STEP, min_pixel_spacing: float=MIN_GRID_PIXEL_SPACING) -> GridRenderPlan`
+
 ### `src/coolnet/ui/graph_editing.py`
 Headless, immutable 2D/SI graph editing operations for pipeline zones.
 - **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.core.network_topology`, `coolnet.core.validation`, `coolnet.project.models`, `coolnet.ui.canvas_geometry`
@@ -1519,6 +1581,53 @@ Headless, immutable 2D/SI graph editing operations for pipeline zones.
   - `def compare_edge_bends_to_elbows(zone: ProjectZoneSI, edge_id: str, *, elbow_fitting_ids: Collection[str] | None=None, grid_step: float | None=DEFAULT_GRID_STEP) -> EdgeBendComparison`
   - `def sync_edge_elbows_to_bends(zone: ProjectZoneSI, edge_id: str, elbow_snapshot: FittingSnapshotSI, *, grid_step: float | None=DEFAULT_GRID_STEP) -> ProjectZoneSI`
   - `def auto_layout_zone_tree(zone: ProjectZoneSI, *, layer_spacing: float=DEFAULT_LAYOUT_LAYER_SPACING, branch_spacing: float=DEFAULT_LAYOUT_BRANCH_SPACING, grid_step: float=DEFAULT_GRID_STEP, origin: CanvasPoint2D=_DEFAULT_LAYOUT_ORIGIN, only_missing_positions: bool=False) -> ProjectZoneSI`
+
+### `src/coolnet/ui/main_window.py`
+Main Tkinter/ttk workspace window integrating all CoolNet-Py M5 UI layers.
+- **Importy wewnętrzne:** `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.core.network_topology`, `coolnet.core.units`, `coolnet.core.validation`, `coolnet.gui_sandbox`, `coolnet.project.models`, `coolnet.project.templates`, `coolnet.ui.calc_coordinator`, `coolnet.ui.canvas_widget`, `coolnet.ui.graph_editing`, `coolnet.ui.session_controller`, `coolnet.ui.unit_presenter`
+- **Stałe:**
+  - `DEFAULT_WINDOW_TITLE: Final[str] = 'CoolNet-Py'`
+  - `DEFAULT_WINDOW_GEOMETRY: Final[str] = '1280x800'`
+  - `SNAPSHOT_POLL_INTERVAL_MS: Final[int] = 50`
+  - `DEFAULT_AUTOSAVE_TIMER_MS: Final[int] = 60000`
+  - `PRESSURE_UNIT_CHOICES: Final[tuple[str, ...]] = ('bar(a)', 'bar(g)', 'kPa(a)', 'kPa(g)', 'Pa')`
+  - `PRESSURE_DROP_UNIT_CHOICES: Final[tuple[str, ...]] = ('kPa', 'bar', 'Pa')`
+  - `TEMP_UNIT_CHOICES: Final[tuple[str, ...]] = ('°C', 'K')`
+  - `TEMP_DELTA_UNIT_CHOICES: Final[tuple[str, ...]] = ('K', '°C')`
+  - `LENGTH_UNIT_CHOICES: Final[tuple[str, ...]] = ('m', 'mm')`
+  - `MASS_FLOW_UNIT_CHOICES: Final[tuple[str, ...]] = ('kg/h', 'kg/s', 'g/s')`
+- **Klasy:**
+  - `class MainWindowError(ValueError)`
+  - `class CoolNetMainWindow(ttk.Frame)`
+    - `def __init__(self, master: tk.Misc, *, session: ProjectSessionController | None=None, catalog_repo: CatalogRepository | None=None, autosave_interval_ms: int=DEFAULT_AUTOSAVE_TIMER_MS, enable_background_timers: bool=True) -> None`
+    - `@property def session(self) -> ProjectSessionController`
+    - `@property def catalog_repo(self) -> CatalogRepository`
+    - `@property def canvas_widget(self) -> SchematicCanvasWidget`
+    - `@property def main_notebook(self) -> ttk.Notebook`
+    - `@property def bottom_notebook(self) -> ttk.Notebook`
+    - `@property def nodes_tree(self) -> ttk.Treeview`
+    - `@property def edges_tree(self) -> ttk.Treeview`
+    - `@property def diagnostics_tree(self) -> ttk.Treeview`
+    - `@property def inspector_buffers(self) -> dict[str, InspectorFieldBuffer]`
+    - `@property def status_text(self) -> str`
+    - `@property def diagnostic_entries(self) -> tuple[DiagnosticCenterEntry, ...]`
+    - `def notify_snapshot(self, snapshot: CoordinatorSnapshot) -> None`
+    - `def process_pending_snapshots(self) -> bool`
+    - `def destroy(self) -> None`
+    - `def refresh_all_views(self) -> None`
+    - `def select_zone(self, zone_id: str) -> None`
+    - `def set_display_preferences(self, new_prefs: DisplayPreferencesSI) -> None`
+    - `def set_inspector_field_text(self, field_name: str, new_text: str) -> None`
+    - `def apply_inspector_changes(self) -> bool`
+    - `def sync_selected_edge_elbows_to_bends(self, elbow_fitting_id: str | None=None) -> bool`
+    - `def navigate_to_diagnostic_index(self, index: int) -> DiagnosticNavigationTarget`
+    - `def load_template(self, template_id: ProjectTemplateId | str) -> CoolNetProjectSI`
+    - `def open_project_path(self, path: Path | str, *, recovery_resolver: Callable[[OpenRecoveryInfo], RecoveryChoice] | None=None) -> CoolNetProjectSI`
+    - `def save_project_to_path(self, path: Path | str | None=None) -> Path`
+    - `def request_close(self, *, unsaved_resolver: Callable[[], str] | None=None) -> bool`
+    - `def run_quick_calculator(self) -> GuiCalculationOutput`
+- **Funkcje:**
+  - `def launch_main_window(*, project_path: Path | str | None=None, template_id: ProjectTemplateId | str | None=None) -> None`
 
 ### `src/coolnet/ui/session_controller.py`
 Headless document session controller for CoolNet UI.
