@@ -17,6 +17,7 @@ import pytest
 from coolnet.catalog.repository import CatalogRepository
 from coolnet.core.network_topology import NodeRole
 from coolnet.project.models import CanvasPoint2D, ProjectZoneSI
+from coolnet.project.runner import ZoneRunStatus
 from coolnet.project.templates import ProjectTemplateId, create_project_from_template_si
 from coolnet.ui.canvas_geometry import HitTargetKind, world_to_screen
 from coolnet.ui.schematic_canvas_v2 import (
@@ -24,10 +25,15 @@ from coolnet.ui.schematic_canvas_v2 import (
     EditorToolMode,
     SchematicCanvasV2,
     SchematicCanvasV2Error,
+    _extract_zone_report,
 )
 from coolnet.ui.session_controller import ProjectSessionController
 from coolnet.ui.unit_presenter import VisualDiagnosticLevel
-from coolnet.ui.workbench_helpers import SchematicSymbolKind, apply_pipe_to_edge
+from coolnet.ui.workbench_helpers import (
+    SchematicSymbolKind,
+    apply_pipe_to_edge,
+    suggest_quick_fix_pipe,
+)
 
 
 @pytest.fixture
@@ -268,10 +274,12 @@ def test_context_menus_and_quick_fix_with_undo(tk_root: tk.Tk) -> None:
             s for s in same_mat_specs if s.inner_diameter_m < target_edge.pipe.inner_diameter_m
         ]
         tiny_pipe = repo.snapshot_pipe(smaller_specs[0].pipe_id)
-        # [FIX] Czekamy na pelne zakonczenie przeliczenia w koordynatorze przed
-        # budowaniem menu PPM, aby calc_snapshot().report mial juz aktualny
-        # raport strefy dla suggest_quick_fix_pipe. Zapobiega to wyscigowi
-        # miedzy podgladem wizualnym a publikacja wyniku obliczen.
+        # [FIX BUG-M5-01] Poprzednia petla przerywala na pierwszym kandydacie z alarmem
+        # wizualnym ze sciezki dTsat (Cu 1 1/8"), gdzie sam badany odcinek nie przekraczal
+        # jeszcze kryteriow lokalnych i suggest_quick_fix_pipe zwracal None. Z kolei skrajnie
+        # male srednice na koncu typoszeregu wywoluja ZoneRunStatus.FAILED bez diagnostyki.
+        # Wybieramy kandydata dajacego jednoczesnie status SOLVED, poziom >= WARNING i Quick-Fix.
+        selected_fix = None
         for cand in reversed(smaller_specs):
             cand_pipe = repo.snapshot_pipe(cand.pipe_id)
             session.apply_zone_edit(
@@ -284,8 +292,23 @@ def test_context_menus_and_quick_fix_with_undo(tk_root: tk.Tk) -> None:
             _wait_for_edge_alarm(session, zone.zone_id, target_edge.edge_id, timeout_s=1.0)
             tiny_pipe = cand_pipe
             view_now = session.build_zone_presentation_view(zone.zone_id)
-            if view_now.get_edge_style(target_edge.edge_id).level >= VisualDiagnosticLevel.WARNING:
+            zrep = _extract_zone_report(session.calc_snapshot(), zone.zone_id)
+            cand_fix = suggest_quick_fix_pipe(
+                _active_zone(session),
+                target_edge.edge_id,
+                zrep,
+                repo,
+            )
+            if (
+                zrep is not None
+                and zrep.status == ZoneRunStatus.SOLVED
+                and view_now.get_edge_style(target_edge.edge_id).level
+                >= VisualDiagnosticLevel.WARNING
+                and cand_fix is not None
+            ):
+                selected_fix = cand_fix
                 break
+        assert selected_fix is not None
         session.wait_for_calculations(timeout=5.0)
         widget.redraw()
 

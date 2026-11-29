@@ -13,10 +13,11 @@
 | 2026-11-29 17:24 | 5.7b1_canvas_v2 | Programista | Carbon | default | 3 | 1923 | 19784 | - | FAIL | src\coolnet\ui\schematic_canvas_v2.py; tests\test_ui_schematic_canvas_v2.py | Latka 3: adaptery SessionSelectionState + polilinia Quick-Fix |
 | 2026-11-29 17:26 | 5.7b1_canvas_v2 | Programista | Carbon | default | 4 | 1950 | 19997 | - | FAIL | src\coolnet\ui\schematic_canvas_v2.py; tests\test_ui_schematic_canvas_v2.py | Latka 4: rekurencyjne _extract_zone_report + dobor rury z alarmem |
 | 2026-11-29 17:38 | 5.7b1_canvas_v2 | Programista | Carbon | patched | 5 | 1956 | 20095 | - | FAIL | src\coolnet\ui\schematic_canvas_v2.py; tests\test_ui_schematic_canvas_v2.py | fix wait_for_calculations in quick-fix test |
+| 2026-11-29 18:00 | BUG-M5-01_schematic_canvas_v2_qa | Tester | Sredni | default | 1 | 392 | 4209 | - | OK | tests\test_ui_schematic_canvas_v2.py | Dobor kandydata Quick-Fix ze sprawdzeniem SOLVED, WARNING i suggest_quick_fix_pipe |
 
 ## Podsumowanie wedlug modelu
 
 | Model | Sesje | Poprawki | Linie_kodu | Suma_tok_est | Srednio_tok | Sr_myslenie_s |
 |---|---:|---:|---:|---:|---:|---:|
-| Sredni | 3 | 3 | 4491 | 47148 | 15716 | - |
+| Sredni | 4 | 4 | 4883 | 51357 | 12839 | - |
 | Carbon | 6 | 15 | 11301 | 117115 | 19519 | - |
