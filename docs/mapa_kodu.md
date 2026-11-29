@@ -16,6 +16,7 @@
 - `docs/zeszyt_03_katalogi_rur_i_armatury.md`
 - `docs/zeszyt_04_hydraulika_odcinka.md`
 - `docs/zeszyt_05_kryteria_chlodnicze_i_dwufaza.md`
+- `docs/zeszyt_06_topologia_i_solver_sieci.md`
 - `scripts/check.ps1`
 - `tools/sync_map.py`
 - `src/coolnet/__init__.py`
@@ -30,6 +31,10 @@
 - `src/coolnet/core/__init__.py`
 - `src/coolnet/core/cycle_balance.py`
 - `src/coolnet/core/hydraulics.py`
+- `src/coolnet/core/network_balance.py`
+- `src/coolnet/core/network_diagnostics.py`
+- `src/coolnet/core/network_solver.py`
+- `src/coolnet/core/network_topology.py`
 - `src/coolnet/core/offline_tables.py`
 - `src/coolnet/core/pipe_sizing.py`
 - `src/coolnet/core/pipe_solver.py`
@@ -50,6 +55,10 @@
 - `tests/test_hydraulics.py`
 - `tests/test_m1_acceptance.py`
 - `tests/test_m2_acceptance.py`
+- `tests/test_network_balance.py`
+- `tests/test_network_diagnostics.py`
+- `tests/test_network_solver.py`
+- `tests/test_network_topology.py`
 - `tests/test_offline_tables.py`
 - `tests/test_pipe_sizing.py`
 - `tests/test_pipe_solver.py`
@@ -159,6 +168,289 @@ Stateless evaporator energy balance and refrigerant mass flow calculations (SI).
   - `def friction_factor_si(reynolds: float, relative_roughness: float=0.0) -> float`
   - `def area_change_zeta_si(inlet_diameter_m: float, outlet_diameter_m: float, reference_diameter_m: float, cone_angle_deg: float=180.0) -> float`
   - `def evaluate_elementary_segment_si(*, length_m: float, inner_diameter_m: float, mass_flow_kg_s: float, rho_kg_m3: float, mu_pa_s: float, roughness_m: float=0.0, elevation_change_m: float=0.0, fittings: Sequence[InstalledFittingSI]=(), area_changes: Sequence[AreaChangeSpecSI]=(), zeta_extra: float=0.0, inlet_pressure_pa: float | None=None, min_valid_pressure_pa: float=0.0, is_compressible: bool=False) -> ElementarySegmentResultSI`
+
+### `src/coolnet/core/network_balance.py`
+- **Importy wewnętrzne:** `coolnet.core.hydraulics`, `coolnet.core.network_topology`, `coolnet.core.validation`
+- **Klasy:**
+  - `class NetworkBalanceError(ValueError)`
+    - `def __init__(self, issues: list[ValidationIssue] | tuple[ValidationIssue, ...]) -> None`
+  - `class PartLoadMode(StrEnum)`
+    - `PROPORTIONAL = 'proportional'`
+    - `SMALLEST_SINGLE_DEVICE = 'smallest_single_device'`
+  - `@dataclass(frozen=True, slots=True) class LeafFlowBoundarySI`
+    - `node_id: str`
+    - `nominal_mass_flow_kg_s: float`
+    - `min_load_fraction: float = 1.0`
+    - `inlet_enthalpy_j_kg: float | None = None`
+  - `@dataclass(frozen=True, slots=True) class NetworkBalanceInputSI`
+    - `network: ValidatedZoneNetworkSI`
+    - `leaf_boundaries: tuple[LeafFlowBoundarySI, ...]`
+    - `root_enthalpy_j_kg: float | None = None`
+    - `root_check_mass_flow_kg_s: float | None = None`
+    - `part_load_mode: PartLoadMode = PartLoadMode.PROPORTIONAL`
+    - `zone_min_load_fraction: float = 1.0`
+    - `auto_node_area_changes: bool = True`
+  - `@dataclass(frozen=True, slots=True) class BalancedNodeSI`
+    - `node_id: str`
+    - `role: NodeRole`
+    - `nominal_mass_flow_kg_s: float`
+    - `min_mass_flow_kg_s: float`
+    - `enthalpy_j_kg: float`
+    - `is_active: bool`
+  - `@dataclass(frozen=True, slots=True) class BalancedEdgeSI`
+    - `edge_id: str`
+    - `source_node_id: str`
+    - `target_node_id: str`
+    - `nominal_mass_flow_kg_s: float`
+    - `min_mass_flow_kg_s: float`
+    - `effective_min_load_fraction: float`
+    - `is_active: bool`
+    - `inlet_enthalpy_j_kg: float`
+    - `outlet_enthalpy_j_kg: float`
+    - `effective_area_changes: tuple[AreaChangeSpecSI, ...]`
+  - `@dataclass(frozen=True, slots=True) class NetworkBalanceResultSI`
+    - `archetype: TreeArchetype`
+    - `part_load_mode: PartLoadMode`
+    - `total_nominal_mass_flow_kg_s: float`
+    - `total_min_mass_flow_kg_s: float`
+    - `is_idle: bool`
+    - `nodes: tuple[BalancedNodeSI, ...]`
+    - `edges: tuple[BalancedEdgeSI, ...]`
+    - `warnings: tuple[ValidationIssue, ...] = ()`
+    - `def get_node(self, node_id: str) -> BalancedNodeSI`
+    - `def get_edge(self, edge_id: str) -> BalancedEdgeSI`
+- **Funkcje:**
+  - `def solve_network_balance_si(request: NetworkBalanceInputSI) -> NetworkBalanceResultSI`
+
+### `src/coolnet/core/network_diagnostics.py`
+Bezstanowa analiza i diagnostyka rozwiazanej strefy sieci rurociagowej w ukladzie SI.
+- **Importy wewnętrzne:** `coolnet.catalog.models`, `coolnet.core.network_solver`, `coolnet.core.network_topology`, `coolnet.core.refrigeration_diag`, `coolnet.core.thermo`, `coolnet.core.validation`
+- **Stałe:**
+  - `PATH_DP_TIE_TOL_PA: Final[float] = 0.1`
+- **Klasy:**
+  - `class NetworkDiagnosticsError(ValueError)`
+  - `@dataclass(frozen=True, slots=True) class PathSummarySI`
+    - `leaf_node_id: str`
+    - `is_active: bool`
+    - `node_ids: tuple[str, ...]`
+    - `edge_ids: tuple[str, ...]`
+    - `total_length_m: float`
+    - `total_elevation_change_m: float`
+    - `p_start_pa: float`
+    - `p_end_pa: float`
+    - `delta_p_friction_pa: float`
+    - `delta_p_tot_pa: float`
+    - `pressure_reserve_pa: float | None`
+    - `delta_t_sat_tot_k: float | None`
+    - `delta_t_sat_friction_k: float | None`
+    - `outlet_subcooling_k: float | None`
+  - `@dataclass(frozen=True, slots=True) class EdgeDiagnosticsSummarySI`
+    - `edge_id: str`
+    - `is_active: bool`
+    - `internal_volume_m3: float`
+    - `mean_density_kg_m3: float`
+    - `fluid_charge_kg: float`
+    - `max_operating_pressure_pa: float`
+    - `is_pressure_rating_ok: bool`
+    - `segment_diagnostics: SegmentDiagnosticsResultSI | None`
+    - `is_edge_ok: bool`
+    - `issues: tuple[ValidationIssue, ...]`
+  - `@dataclass(frozen=True, slots=True) class ZoneNetworkDiagnosticsResultSI`
+    - `zone: PipelineZone`
+    - `archetype: TreeArchetype`
+    - `pressure_mode: NetworkPressureMode`
+    - `criteria: ZoneDesignCriteriaSI`
+    - `zone_max_delta_t_sat_k: float | None`
+    - `paths: tuple[PathSummarySI, ...]`
+    - `critical_path: PathSummarySI`
+    - `min_subcooling_leaf_id: str | None`
+    - `min_subcooling_out_k: float | None`
+    - `edge_summaries: tuple[EdgeDiagnosticsSummarySI, ...]`
+    - `total_internal_volume_m3: float`
+    - `total_fluid_charge_kg: float`
+    - `is_zone_delta_t_sat_ok: bool`
+    - `is_all_ok: bool`
+    - `issues: tuple[ValidationIssue, ...]`
+    - `def get_path(self, leaf_node_id: str) -> PathSummarySI`
+    - `def get_edge_summary(self, edge_id: str) -> EdgeDiagnosticsSummarySI`
+- **Funkcje:**
+  - `def evaluate_zone_network_diagnostics_si(*, network: ValidatedZoneNetworkSI, solution: ZoneNetworkSolverResultSI, criteria: ZoneDesignCriteriaSI | None=None, zone_max_delta_t_sat_k: float | None=None) -> ZoneNetworkDiagnosticsResultSI`
+
+### `src/coolnet/core/network_solver.py`
+Stateless pressure-propagation and thermo-hydraulic tree network solver (SI).
+- **Importy wewnętrzne:** `coolnet.core.hydraulics`, `coolnet.core.network_balance`, `coolnet.core.network_topology`, `coolnet.core.pipe_solver`, `coolnet.core.refrigeration_diag`, `coolnet.core.secondary_fluids`, `coolnet.core.thermo`, `coolnet.core.two_phase`, `coolnet.core.validation`
+- **Stałe:**
+  - `DEFAULT_NETWORK_PRESSURE_TOL_PA: Final[float] = 1.0`
+  - `DEFAULT_NETWORK_ENTHALPY_TOL_J_KG: Final[float] = 1.0`
+  - `DEFAULT_NETWORK_MAX_ITER: Final[int] = 50`
+  - `TWO_PHASE_BACKWARD_TOL_PA: Final[float] = 0.1`
+  - `TWO_PHASE_BACKWARD_MAX_ITER: Final[int] = 40`
+- **Klasy:**
+  - `class NetworkSolverError(ValueError)`
+  - `class NetworkConvergenceError(NetworkSolverError)`
+  - `class NetworkInfeasibleBoundaryError(NetworkSolverError)`
+  - `class NetworkPressureMode(StrEnum)`
+    - `DIVERGING_KNOWN_ROOT = 'diverging_known_root'`
+    - `DIVERGING_MIN_LEAF_PRESSURES = 'diverging_min_leaf_pressures'`
+    - `CONVERGING_KNOWN_ROOT = 'converging_known_root'`
+    - `CONVERGING_MAX_LEAF_PRESSURES = 'converging_max_leaf_pressures'`
+  - `@dataclass(frozen=True, slots=True) class ThermalBoundarySpecSI`
+    - `t_k: float | None = None`
+    - `enthalpy_j_kg: float | None = None`
+    - `superheat_k: float | None = None`
+    - `subcooling_k: float | None = None`
+    - `quality: float | None = None`
+  - `@dataclass(frozen=True, slots=True) class LeafThermalBoundarySI`
+    - `node_id: str`
+    - `thermal: ThermalBoundarySpecSI`
+  - `@dataclass(frozen=True, slots=True) class LeafPressureLimitSI`
+    - `node_id: str`
+    - `pressure_pa: float`
+  - `@dataclass(frozen=True, slots=True) class ZoneNetworkSolverInputSI`
+    - `network: ValidatedZoneNetworkSI`
+    - `pressure_mode: NetworkPressureMode`
+    - `leaf_flows: tuple[LeafFlowBoundarySI, ...]`
+    - `root_pressure_pa: float | None = None`
+    - `root_thermal: ThermalBoundarySpecSI | None = None`
+    - `leaf_thermal_specs: tuple[LeafThermalBoundarySI, ...] = ()`
+    - `leaf_pressure_limits: tuple[LeafPressureLimitSI, ...] = ()`
+    - `root_check_mass_flow_kg_s: float | None = None`
+    - `part_load_mode: PartLoadMode = PartLoadMode.PROPORTIONAL`
+    - `zone_min_load_fraction: float = 1.0`
+    - `auto_node_area_changes: bool = True`
+    - `pressure_tol_pa: float = DEFAULT_NETWORK_PRESSURE_TOL_PA`
+    - `enthalpy_tol_j_kg: float = DEFAULT_NETWORK_ENTHALPY_TOL_J_KG`
+    - `max_iterations: int = DEFAULT_NETWORK_MAX_ITER`
+  - `@dataclass(frozen=True, slots=True) class SolvedNetworkNodeSI`
+    - `node_id: str`
+    - `role: NodeRole`
+    - `elevation_m: float`
+    - `p_abs_pa: float`
+    - `t_k: float`
+    - `rho_kg_m3: float`
+    - `h_j_kg: float`
+    - `phase: PhaseRegion | None`
+    - `nominal_mass_flow_kg_s: float`
+    - `is_active: bool`
+    - `pressure_reserve_pa: float | None = None`
+  - `@dataclass(frozen=True, slots=True) class SolvedNetworkEdgeSI`
+    - `edge_id: str`
+    - `source_node_id: str`
+    - `target_node_id: str`
+    - `nominal_mass_flow_kg_s: float`
+    - `min_mass_flow_kg_s: float`
+    - `effective_min_load_fraction: float`
+    - `is_active: bool`
+    - `delta_p_lin_pa: float`
+    - `delta_p_loc_pa: float`
+    - `delta_p_friction_pa: float`
+    - `delta_p_stat_pa: float`
+    - `delta_p_acc_pa: float`
+    - `delta_p_tot_pa: float`
+    - `single_phase_result: PipeSegmentRunResultSI | None = None`
+    - `two_phase_result: TwoPhasePipeResultSI | None = None`
+    - `warnings: tuple[ValidationIssue, ...] = ()`
+  - `@dataclass(frozen=True, slots=True) class ZoneNetworkSolverResultSI`
+    - `zone: PipelineZone`
+    - `archetype: TreeArchetype`
+    - `pressure_mode: NetworkPressureMode`
+    - `root_node_id: str`
+    - `root_pressure_pa: float`
+    - `iterations: int`
+    - `max_pressure_residual_pa: float`
+    - `balance: NetworkBalanceResultSI`
+    - `nodes: tuple[SolvedNetworkNodeSI, ...]`
+    - `edges: tuple[SolvedNetworkEdgeSI, ...]`
+    - `warnings: tuple[ValidationIssue, ...] = ()`
+    - `def get_node(self, node_id: str) -> SolvedNetworkNodeSI`
+    - `def get_edge(self, edge_id: str) -> SolvedNetworkEdgeSI`
+- **Funkcje:**
+  - `def solve_zone_network_si(request: ZoneNetworkSolverInputSI) -> ZoneNetworkSolverResultSI`
+
+### `src/coolnet/core/network_topology.py`
+- **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.core.hydraulics`, `coolnet.core.pipe_solver`, `coolnet.core.refrigeration_diag`, `coolnet.core.validation`
+- **Importy zewnętrzne:** `networkx`
+- **Stałe:**
+  - `ELEVATION_CONSISTENCY_TOL_M: Final[float] = 0.0001`
+- **Klasy:**
+  - `class NetworkTopologyError(ValueError)`
+    - `def __init__(self, issues: list[ValidationIssue] | tuple[ValidationIssue, ...]) -> None`
+  - `class TreeArchetype(StrEnum)`
+    - `DIVERGING = 'diverging'`
+    - `CONVERGING = 'converging'`
+  - `class NodeRole(StrEnum)`
+    - `SOURCE = 'source'`
+    - `SINK = 'sink'`
+    - `THROUGH = 'through'`
+    - `JUNCTION = 'junction'`
+  - `@dataclass(frozen=True, slots=True) class NetworkNodeInputSI`
+    - `node_id: str`
+    - `role: NodeRole`
+    - `label: str = ''`
+    - `elevation_m: float | None = None`
+  - `@dataclass(frozen=True, slots=True) class NetworkEdgeInputSI`
+    - `edge_id: str`
+    - `source_node_id: str`
+    - `target_node_id: str`
+    - `pipe: PipeSnapshotSI`
+    - `length_m: float`
+    - `elevation_change_m: float | None = None`
+    - `fittings: tuple[InstalledFittingSI, ...] = ()`
+    - `area_changes: tuple[AreaChangeSpecSI, ...] = ()`
+    - `zeta_extra: float = 0.0`
+    - `ambient_heat_w: float = 0.0`
+  - `@dataclass(frozen=True, slots=True) class ZoneNetworkInputSI`
+    - `zone: PipelineZone`
+    - `nodes: tuple[NetworkNodeInputSI, ...]`
+    - `edges: tuple[NetworkEdgeInputSI, ...]`
+    - `fluid_name: str | None = None`
+    - `secondary_fluid: SecondaryFluidSpecSI | None = None`
+    - `archetype_hint: TreeArchetype | None = None`
+  - `@dataclass(frozen=True, slots=True) class ValidatedNetworkNodeSI`
+    - `node_id: str`
+    - `role: NodeRole`
+    - `label: str`
+    - `elevation_m: float`
+    - `in_degree: int`
+    - `out_degree: int`
+    - `is_root: bool`
+    - `is_leaf: bool`
+  - `@dataclass(frozen=True, slots=True) class ValidatedNetworkEdgeSI`
+    - `edge_id: str`
+    - `source_node_id: str`
+    - `target_node_id: str`
+    - `pipe: PipeSnapshotSI`
+    - `length_m: float`
+    - `elevation_change_m: float`
+    - `fittings: tuple[InstalledFittingSI, ...]`
+    - `area_changes: tuple[AreaChangeSpecSI, ...]`
+    - `zeta_extra: float`
+    - `ambient_heat_w: float`
+  - `@dataclass(frozen=True, slots=True) class RootToLeafPathSI`
+    - `leaf_node_id: str`
+    - `node_ids: tuple[str, ...]`
+    - `edge_ids: tuple[str, ...]`
+    - `total_length_m: float`
+    - `total_elevation_change_m: float`
+  - `@dataclass(frozen=True, slots=True) class ValidatedZoneNetworkSI`
+    - `zone: PipelineZone`
+    - `archetype: TreeArchetype`
+    - `fluid_name: str | None`
+    - `secondary_fluid: SecondaryFluidSpecSI | None`
+    - `root_node_id: str`
+    - `leaf_node_ids: tuple[str, ...]`
+    - `topological_node_order: tuple[str, ...]`
+    - `topological_edge_order: tuple[str, ...]`
+    - `nodes: tuple[ValidatedNetworkNodeSI, ...]`
+    - `edges: tuple[ValidatedNetworkEdgeSI, ...]`
+    - `paths: tuple[RootToLeafPathSI, ...]`
+    - `warnings: tuple[ValidationIssue, ...] = ()`
+    - `def get_node(self, node_id: str) -> ValidatedNetworkNodeSI`
+    - `def get_edge(self, edge_id: str) -> ValidatedNetworkEdgeSI`
+    - `def incoming_edges(self, node_id: str) -> tuple[ValidatedNetworkEdgeSI, ...]`
+    - `def outgoing_edges(self, node_id: str) -> tuple[ValidatedNetworkEdgeSI, ...]`
+- **Funkcje:**
+  - `def validate_zone_network_si(network: ZoneNetworkInputSI) -> ValidatedZoneNetworkSI`
 
 ### `src/coolnet/core/offline_tables.py`
 Bezstanowy moduł stabelaryzowanych właściwości czynników w SI (tryb offline).
