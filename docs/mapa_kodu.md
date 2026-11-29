@@ -53,6 +53,9 @@
 - `src/coolnet/project/persistence.py`
 - `src/coolnet/project/runner.py`
 - `src/coolnet/project/templates.py`
+- `src/coolnet/ui/calc_coordinator.py`
+- `src/coolnet/ui/canvas_geometry.py`
+- `src/coolnet/ui/unit_presenter.py`
 - `tests/test_catalog_factory_data.py`
 - `tests/test_catalog_losses.py`
 - `tests/test_catalog_models.py`
@@ -82,6 +85,9 @@
 - `tests/test_sync_map.py`
 - `tests/test_thermo.py`
 - `tests/test_two_phase.py`
+- `tests/test_ui_calc_coordinator.py`
+- `tests/test_ui_canvas_geometry.py`
+- `tests/test_ui_unit_presenter.py`
 - `tests/test_units.py`
 - `tests/test_validation.py`
 
@@ -1366,6 +1372,215 @@ Factory project templates and reference SI network layouts for CoolNet.
   - `def list_factory_templates() -> tuple[ProjectTemplateInfo, ...]`
   - `def create_project_from_template_si(template_id: ProjectTemplateId | str, *, name: str | None=None, author: str='', description: str | None=None, project_id: str | None=None, now_utc: str | None=None, repo: CatalogRepository | None=None) -> CoolNetProjectSI`
   - `def export_project_as_template_si(project: CoolNetProjectSI, *, name: str | None=None, author: str='', description: str | None=None, project_id: str | None=None, now_utc: str | None=None) -> CoolNetProjectSI`
+
+### `src/coolnet/ui/calc_coordinator.py`
+- **Importy wewnętrzne:** `coolnet.core.validation`, `coolnet.project.models`, `coolnet.project.runner`
+- **Stałe:**
+  - `DEFAULT_DEBOUNCE_S: Final[float] = 0.15`
+- **Klasy:**
+  - `class CoordinatorError(ValueError)`
+  - `class CoordinatorState(StrEnum)`
+    - `IDLE = 'idle'`
+    - `CALCULATING = 'calculating'`
+    - `UP_TO_DATE = 'up_to_date'`
+  - `class DiagnosticTargetKind(StrEnum)`
+    - `ZONE = 'zone'`
+    - `NODE = 'node'`
+    - `EDGE = 'edge'`
+  - `@dataclass(frozen=True, slots=True) class DiagnosticCenterEntry`
+    - `zone_id: str`
+    - `zone_name: str`
+    - `target_kind: DiagnosticTargetKind`
+    - `target_id: str | None`
+    - `field_name: str`
+    - `code: str`
+    - `severity: ValidationSeverity`
+    - `message: str`
+  - `@dataclass(frozen=True, slots=True) class CoordinatorSnapshot`
+    - `state: CoordinatorState`
+    - `latest_revision_id: int`
+    - `result_revision_id: int | None`
+    - `report: ProjectCalculationReportSI | None`
+    - `diagnostic_entries: tuple[DiagnosticCenterEntry, ...] = ()`
+  - `class CalculationCoordinator`
+    - `def __init__(self, *, debounce_s: float=DEFAULT_DEBOUNCE_S, zone_evaluator: Callable[[ProjectZoneSI], ZoneCalculationReportSI]=evaluate_project_zone_si, on_snapshot: Callable[[CoordinatorSnapshot], None] | None=None) -> None`
+    - `@property def debounce_s(self) -> float`
+    - `def snapshot(self) -> CoordinatorSnapshot`
+    - `def submit(self, revision_id: int, project: CoolNetProjectSI, *, immediate: bool=False, force_recalc: bool=False) -> CoordinatorSnapshot`
+    - `def wait_until_idle(self, timeout: float | None=5.0) -> CoordinatorSnapshot`
+    - `def clear_cache(self) -> None`
+    - `def shutdown(self) -> None`
+- **Funkcje:**
+  - `def zone_physics_signature(zone: ProjectZoneSI) -> ProjectZoneSI`
+  - `def build_diagnostic_center_entries(project: CoolNetProjectSI, report: ProjectCalculationReportSI) -> tuple[DiagnosticCenterEntry, ...]`
+
+### `src/coolnet/ui/canvas_geometry.py`
+Pure 2D canvas geometry, camera transforms, orthogonal routing, and hit-testing.
+- **Importy wewnętrzne:** `coolnet.project.models`
+- **Stałe:**
+  - `WORLD_COORD_LIMIT: Final[float] = 100000.0`
+  - `DEFAULT_SCALE_MIN: Final[float] = 0.1`
+  - `DEFAULT_SCALE_MAX: Final[float] = 5.0`
+  - `DEFAULT_GRID_STEP: Final[float] = 20.0`
+  - `DEFAULT_HIT_RADIUS_PX: Final[float] = 8.0`
+  - `DEFAULT_NODE_RADIUS_WORLD: Final[float] = 12.0`
+  - `DEFAULT_FIT_MARGIN_PX: Final[float] = 40.0`
+  - `GEOM_POINT_EPS: Final[float] = 1e-06`
+  - `COLLINEAR_CROSS_EPS: Final[float] = 1e-09`
+  - `DEGENERATE_SEG_EPS: Final[float] = 1e-09`
+  - `ORTHO_DOT_EPS: Final[float] = 1e-06`
+- **Klasy:**
+  - `class CanvasGeometryError(ValueError)`
+  - `class PortOrientation(StrEnum)`
+    - `HORIZONTAL = 'horizontal'`
+    - `VERTICAL = 'vertical'`
+  - `class HitTargetKind(StrEnum)`
+    - `NONE = 'none'`
+    - `NODE = 'node'`
+    - `EDGE = 'edge'`
+  - `@dataclass(frozen=True, slots=True) class CanvasRect2D`
+    - `x_min: float`
+    - `y_min: float`
+    - `x_max: float`
+    - `y_max: float`
+    - `@property def width(self) -> float`
+    - `@property def height(self) -> float`
+    - `@property def center(self) -> CanvasPoint2D`
+  - `@dataclass(frozen=True, slots=True) class Camera2D`
+    - `scale: float = 1.0`
+    - `offset_x_px: float = 0.0`
+    - `offset_y_px: float = 0.0`
+    - `scale_min: float = DEFAULT_SCALE_MIN`
+    - `scale_max: float = DEFAULT_SCALE_MAX`
+  - `@dataclass(frozen=True, slots=True) class PolylineProjectionResult`
+    - `segment_index: int`
+    - `segment_u: float`
+    - `alpha: float`
+    - `closest_point: CanvasPoint2D`
+    - `distance: float`
+  - `@dataclass(frozen=True, slots=True) class HitTestResult`
+    - `kind: HitTargetKind`
+    - `target_id: str | None = None`
+    - `alpha: float | None = None`
+    - `projected_world: CanvasPoint2D | None = None`
+    - `distance_world: float | None = None`
+- **Funkcje:**
+  - `def validate_world_point(point: CanvasPoint2D, *, check_bounds: bool=False) -> CanvasPoint2D`
+  - `def world_to_screen(camera: Camera2D, point: CanvasPoint2D) -> CanvasPoint2D`
+  - `def screen_to_world(camera: Camera2D, screen_point: CanvasPoint2D) -> CanvasPoint2D`
+  - `def world_rect_to_screen(camera: Camera2D, rect: CanvasRect2D) -> CanvasRect2D`
+  - `def screen_rect_to_world(camera: Camera2D, rect: CanvasRect2D) -> CanvasRect2D`
+  - `def pan_camera(camera: Camera2D, dx_px: float, dy_px: float) -> Camera2D`
+  - `def zoom_camera_at_screen_point(camera: Camera2D, zoom_factor: float, anchor_screen: CanvasPoint2D) -> Camera2D`
+  - `def snap_scalar_to_grid(value: float, grid_step: float=DEFAULT_GRID_STEP, *, enabled: bool=True) -> float`
+  - `def snap_point_to_grid(point: CanvasPoint2D, grid_step: float=DEFAULT_GRID_STEP, *, enabled: bool=True) -> CanvasPoint2D`
+  - `def compute_zone_world_bounds(zone: ProjectZoneSI) -> CanvasRect2D | None`
+  - `def fit_camera_to_bounds(bounds: CanvasRect2D | None, viewport_width_px: float, viewport_height_px: float, *, margin_px: float=DEFAULT_FIT_MARGIN_PX, grid_step: float=DEFAULT_GRID_STEP, scale_min: float=DEFAULT_SCALE_MIN, scale_max: float=DEFAULT_SCALE_MAX) -> Camera2D`
+  - `def simplify_polyline(points: Sequence[CanvasPoint2D], *, point_eps: float=GEOM_POINT_EPS, collinear_eps: float=COLLINEAR_CROSS_EPS) -> tuple[CanvasPoint2D, ...]`
+  - `def is_polyline_orthogonal(points: Sequence[CanvasPoint2D], *, tol: float=GEOM_POINT_EPS) -> bool`
+  - `def route_orthogonal_polyline(start: CanvasPoint2D, end: CanvasPoint2D, *, start_orientation: PortOrientation=PortOrientation.HORIZONTAL, end_orientation: PortOrientation=PortOrientation.HORIZONTAL, grid_step: float | None=DEFAULT_GRID_STEP) -> tuple[CanvasPoint2D, ...]`
+  - `def normalize_orthogonal_waypoints(start: CanvasPoint2D, end: CanvasPoint2D, waypoints: Sequence[CanvasPoint2D]=(), *, grid_step: float | None=DEFAULT_GRID_STEP) -> tuple[CanvasPoint2D, ...]`
+  - `def resolve_edge_polyline(zone: ProjectZoneSI, edge: ProjectEdgeSI, *, grid_step: float | None=DEFAULT_GRID_STEP) -> tuple[CanvasPoint2D, ...]`
+  - `def count_orthogonal_bends(points: Sequence[CanvasPoint2D]) -> int`
+  - `def project_point_onto_polyline(query: CanvasPoint2D, polyline: Sequence[CanvasPoint2D]) -> PolylineProjectionResult`
+  - `def split_polyline_at_alpha(polyline: Sequence[CanvasPoint2D], alpha: float) -> tuple[CanvasPoint2D, tuple[CanvasPoint2D, ...], tuple[CanvasPoint2D, ...]]`
+  - `def hit_test_zone(camera: Camera2D, zone: ProjectZoneSI, screen_point: CanvasPoint2D, *, hit_radius_px: float=DEFAULT_HIT_RADIUS_PX, node_radius_world: float=DEFAULT_NODE_RADIUS_WORLD, grid_step: float | None=DEFAULT_GRID_STEP) -> HitTestResult`
+
+### `src/coolnet/ui/unit_presenter.py`
+Headless presentation and bidirectional on-the-fly unit adapter for CoolNet UI.
+- **Importy wewnętrzne:** `coolnet.core.network_diagnostics`, `coolnet.core.network_solver`, `coolnet.core.refrigeration_diag`, `coolnet.core.units`, `coolnet.core.validation`, `coolnet.project.models`, `coolnet.project.runner`
+- **Klasy:**
+  - `class UnitPresenterError(ValueError)`
+  - `class DisplayQuantityKind(StrEnum)`
+    - `PRESSURE_STATE = 'pressure_state'`
+    - `PRESSURE_DROP = 'pressure_drop'`
+    - `TEMPERATURE = 'temperature'`
+    - `TEMP_DELTA = 'temp_delta'`
+    - `LENGTH = 'length'`
+    - `DIAMETER = 'diameter'`
+    - `MASS_FLOW = 'mass_flow'`
+    - `POWER = 'power'`
+    - `VELOCITY = 'velocity'`
+    - `ENTHALPY = 'enthalpy'`
+    - `DENSITY = 'density'`
+  - `class VisualDiagnosticLevel(IntEnum)`
+    - `INACTIVE_OR_DRAFT = 0`
+    - `OK = 1`
+    - `CRITICAL_PATH = 2`
+    - `WARNING = 3`
+    - `CRITICAL_ALARM = 4`
+  - `@dataclass(frozen=True, slots=True) class InspectorFieldBuffer`
+    - `field_name: str`
+    - `kind: DisplayQuantityKind`
+    - `original_si: float`
+    - `display_text: str`
+    - `unit_symbol: str`
+    - `is_edited: bool = False`
+  - `@dataclass(frozen=True, slots=True) class ElementVisualStyle`
+    - `level: VisualDiagnosticLevel`
+    - `color_hex: str`
+    - `line_width_px: float`
+    - `dashed: bool`
+    - `has_error_badge: bool`
+  - `@dataclass(frozen=True, slots=True) class EdgeCanvasLabelView`
+    - `edge_id: str`
+    - `pipe_label: str`
+    - `velocity_text: str | None`
+    - `delta_p_text: str | None`
+    - `delta_t_sat_text: str | None`
+    - `compact_text: str`
+  - `@dataclass(frozen=True, slots=True) class NodeTableRowView`
+    - `node_id: str`
+    - `label: str`
+    - `role: str`
+    - `elevation_display: str`
+    - `pressure_display: str`
+    - `temperature_display: str`
+    - `mass_flow_display: str`
+    - `visual_level: VisualDiagnosticLevel`
+  - `@dataclass(frozen=True, slots=True) class EdgeTableRowView`
+    - `edge_id: str`
+    - `source_node_id: str`
+    - `target_node_id: str`
+    - `pipe_label: str`
+    - `inner_diameter_display: str`
+    - `length_display: str`
+    - `mass_flow_display: str`
+    - `velocity_display: str`
+    - `delta_p_tot_display: str`
+    - `delta_t_sat_display: str`
+    - `visual_level: VisualDiagnosticLevel`
+  - `@dataclass(frozen=True, slots=True) class ZonePresentationView`
+    - `zone_id: str`
+    - `node_styles: tuple[tuple[str, ElementVisualStyle], ...]`
+    - `edge_styles: tuple[tuple[str, ElementVisualStyle], ...]`
+    - `edge_labels: tuple[EdgeCanvasLabelView, ...]`
+    - `node_rows: tuple[NodeTableRowView, ...]`
+    - `edge_rows: tuple[EdgeTableRowView, ...]`
+    - `node_tooltips: tuple[tuple[str, str], ...]`
+    - `edge_tooltips: tuple[tuple[str, str], ...]`
+    - `def get_node_style(self, node_id: str) -> ElementVisualStyle`
+    - `def get_edge_style(self, edge_id: str) -> ElementVisualStyle`
+    - `def get_edge_label(self, edge_id: str) -> EdgeCanvasLabelView`
+    - `def get_node_tooltip(self, node_id: str) -> str`
+    - `def get_edge_tooltip(self, edge_id: str) -> str`
+- **Funkcje:**
+  - `def unit_for_kind(kind: DisplayQuantityKind, prefs: DisplayPreferencesSI) -> str`
+  - `def validate_p_atm_pa(p_atm_pa: float) -> float`
+  - `def parse_localized_float(raw_text: str) -> float`
+  - `def si_to_display_value(value_si: float, kind: DisplayQuantityKind, prefs: DisplayPreferencesSI) -> float`
+  - `def display_value_to_si(display_value: float, kind: DisplayQuantityKind, prefs: DisplayPreferencesSI) -> float`
+  - `def display_text_to_si(raw_text: str, kind: DisplayQuantityKind, prefs: DisplayPreferencesSI) -> float`
+  - `def format_number_for_input(value: float, *, precision: int=6) -> str`
+  - `def format_quantity_display(value_si: float | None, kind: DisplayQuantityKind, prefs: DisplayPreferencesSI, *, decimals: int=3, empty_placeholder: str='-') -> str`
+  - `def create_inspector_field(field_name: str, original_si: float, kind: DisplayQuantityKind, prefs: DisplayPreferencesSI, *, precision: int=6) -> InspectorFieldBuffer`
+  - `def edit_inspector_field_text(field: InspectorFieldBuffer, new_text: str) -> InspectorFieldBuffer`
+  - `def refresh_inspector_field_units(field: InspectorFieldBuffer, old_prefs: DisplayPreferencesSI, new_prefs: DisplayPreferencesSI, *, precision: int=6) -> InspectorFieldBuffer`
+  - `def resolve_inspector_field_si(field: InspectorFieldBuffer, prefs: DisplayPreferencesSI) -> float`
+  - `def style_for_visual_level(level: VisualDiagnosticLevel) -> ElementVisualStyle`
+  - `def classify_edge_visual_level(edge_id: str, zone_report: ZoneCalculationReportSI | None) -> VisualDiagnosticLevel`
+  - `def classify_node_visual_level(node_id: str, zone: ProjectZoneSI, zone_report: ZoneCalculationReportSI | None) -> VisualDiagnosticLevel`
+  - `def build_zone_presentation(zone: ProjectZoneSI, prefs: DisplayPreferencesSI, zone_report: ZoneCalculationReportSI | None=None) -> ZonePresentationView`
 
 ### `src/coolnet/gui_sandbox.py`
 - **Importy wewnętrzne:** `coolnet.catalog.factory_data`, `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.cli.main`, `coolnet.core.hydraulics`, `coolnet.core.pipe_solver`, `coolnet.core.secondary_fluids`, `coolnet.core.thermo`, `coolnet.core.units`, `coolnet.core.validation`
