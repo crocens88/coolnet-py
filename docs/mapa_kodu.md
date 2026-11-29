@@ -42,6 +42,7 @@
 - src/coolnet/core/units.py
 - src/coolnet/core/validation.py
 - src/coolnet/project/__init__.py
+- src/coolnet/project/element_params.py
 - src/coolnet/project/history.py
 - src/coolnet/project/models.py
 - src/coolnet/project/persistence.py
@@ -62,7 +63,7 @@
 - src/coolnet/ui/underlay_geometry.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 48 plikow
+- tests/: 49 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -487,6 +488,45 @@ def run_cli(argv: Sequence[str] | None=None, *, stdout: TextIO | None=None, stde
 
 ### src/coolnet/project/__init__.py
 int: coolnet.project.history, coolnet.project.models, coolnet.project.persistence, coolnet.project.runner, coolnet.project.templates
+
+### src/coolnet/project/element_params.py
+int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.compliance, coolnet.core.cycle_balance, coolnet.core.pipe_solver, coolnet.core.secondary_fluids, coolnet.core.thermal_insulation, coolnet.core.thermo, coolnet.core.validation
+ext: CoolProp
+class ElementParamsError(ValueError)
+class NodeDeviceKind(StrEnum): NONE='none', EVAPORATOR='evaporator', COMPRESSOR='compressor', CONDENSER='condenser', JUNCTION='junction', VALVE='valve'
+class EvaporatorCapacityMode(StrEnum): COOLING_POWER='cooling_power', DIRECT_MASS_FLOW='direct_mass_flow', SECONDARY_VOLUME_FLOW='secondary_volume_flow'
+class CompressorDischargeMode(StrEnum): DIRECT_TEMP='direct_temp', ISENTROPIC_EFFICIENCY='isentropic_efficiency'
+class JunctionFittingKind(StrEnum): TEE_STRAIGHT='tee_straight', TEE_REDUCING='tee_reducing', MANIFOLD='manifold', INLINE_REDUCER='inline_reducer'
+class ValveFunctionKind(StrEnum): SHUTOFF='shutoff', CHECK='check', SOLENOID='solenoid', FILTER_DRIER='filter_drier', SIGHT_GLASS='sight_glass', REGULATING='regulating', EXPANSION='expansion'
+class ValveNodeLossMode(StrEnum): KV='kv', ZETA='zeta', LEQ_OVER_D='leq_over_d'
+class EdgeHeatGainMode(StrEnum): MANUAL_WATTS='manual_watts', INSULATION_CALC='insulation_calc'
+class RiserConfigurationMode(StrEnum): SINGLE='single', DOUBLE_RISER='double_riser'
+dataclass ZoneEngineeringParamsSI: ambient_temp_k: float = 298.15, ambient_rh: float = 0.6, ambient_air_velocity_m_s: float = 0.0, dew_point_margin_k: float = DEFAULT_DEW_MARGIN_K, simultaneity_factor: float = 1.0, liquid_supply_p_high_pa: float | None = None, liquid_supply_t_cond_sat_k: float | None = 313.15, liquid_supply_subcooling_k: float | None = 4.0, liquid_supply_t_k: float | None = None, room_volume_m3: float = 100.0, access_category: AccessCategory = AccessCategory.GENERAL_A, location_class: LocationClass = LocationClass.CLASS_II, equipment_extra_charge_kg: float = 0.0, is_hermetic: bool = False, has_leak_detection: bool = False, has_additional_safety_measures: bool = False
+dataclass EvaporatorParamsSI: is_enabled: bool = True, capacity_mode: EvaporatorCapacityMode = EvaporatorCapacityMode.COOLING_POWER, cooling_capacity_w: float = 5000.0, direct_mass_flow_kg_s: float = 0.03, secondary_volume_flow_m3_s: float = 0.0005, cycle_mode: CycleMode = CycleMode.SUBCRITICAL_DX, p_evap_pa: float | None = None, t_evap_sat_k: float | None = 263.15, useful_superheat_k: float = 6.0, recirculation_ratio: float = 1.0, secondary_delta_t_k: float = 5.0, secondary_supply_temp_k: float = 265.15, liquid_p_high_pa_override: float | None = None, liquid_t_cond_sat_k_override: float | None = None, liquid_subcooling_k_override: float | None = None, liquid_t_k_override: float | None = None, min_load_fraction: float = 1.0, internal_dp_pa: float = 0.0
+dataclass CompressorParamsSI: suction_p_abs_pa: float | None = None, suction_t_sat_k: float | None = 263.15, suction_superheat_k: float = 8.0, discharge_p_abs_pa: float | None = None, discharge_t_sat_k: float | None = 313.15, discharge_mode: CompressorDischargeMode = CompressorDischargeMode.ISENTROPIC_EFFICIENCY, discharge_temp_k: float = 358.15, isentropic_efficiency: float = 0.7, nominal_mass_flow_kg_s: float | None = None, min_capacity_fraction: float = 0.35, oil_circulation_ratio: float = 0.015
+dataclass CondenserParamsSI: is_transcritical_gas_cooler: bool = False, p_high_pa: float | None = None, t_cond_sat_k: float | None = 313.15, subcooling_k: float = 4.0, outlet_temp_k: float = 308.15, heat_rejection_w: float | None = None, internal_dp_pa: float = 0.0
+dataclass JunctionParamsSI: junction_kind: JunctionFittingKind = JunctionFittingKind.TEE_STRAIGHT, reducer_cone_angle_deg: float = 30.0, auto_area_change_loss: bool = True, extra_zeta: float = 0.0
+dataclass ValveNodeParamsSI: valve_function: ValveFunctionKind = ValveFunctionKind.SHUTOFF, loss_mode: ValveNodeLossMode = ValveNodeLossMode.KV, kv_m3_h: float = 10.0, zeta: float = 2.5, leq_over_d: float = 35.0, max_working_pressure_pa: float = 4500000.0, is_open: bool = True
+dataclass NodeEngineeringParamsSI: device_kind: NodeDeviceKind = NodeDeviceKind.NONE, evaporator: EvaporatorParamsSI | None = None, compressor: CompressorParamsSI | None = None, condenser: CondenserParamsSI | None = None, junction: JunctionParamsSI | None = None, valve: ValveNodeParamsSI | None = None
+dataclass EdgeEngineeringParamsSI: lock_diameter: bool = False, riser_mode: RiserConfigurationMode = RiserConfigurationMode.SINGLE, auxiliary_riser_pipe: PipeSnapshotSI | None = None, heat_gain_mode: EdgeHeatGainMode = EdgeHeatGainMode.MANUAL_WATTS, insulation_preset_id: str = 'elastomeric_foam', insulation_thickness_m: float = 0.019, insulation_conductivity_w_m_k: float = DEFAULT_ELASTOMERIC_LAMBDA_W_M_K, ambient_temp_k_override: float | None = None, ambient_rh_override: float | None = None, air_velocity_m_s_override: float | None = None
+dataclass ResolvedEvaporatorFlowSI: mass_flow_kg_s: float, min_load_fraction: float, outlet_temp_k: float | None, outlet_enthalpy_j_kg: float | None, p_evap_pa: float | None, warnings: tuple[ValidationIssue, ...] = ()
+dataclass ResolvedCompressorDischargeSI: p_discharge_pa: float, t_discharge_k: float, h_discharge_j_kg: float, p_suction_pa: float
+def default_node_params_for_kind(kind: NodeDeviceKind) -> NodeEngineeringParamsSI
+def validate_zone_engineering_params_si(params: ZoneEngineeringParamsSI) -> ZoneEngineeringParamsSI
+def validate_node_engineering_params_si(params: NodeEngineeringParamsSI) -> NodeEngineeringParamsSI
+def validate_edge_engineering_params_si(params: EdgeEngineeringParamsSI) -> EdgeEngineeringParamsSI
+def zone_engineering_params_to_dict(params: ZoneEngineeringParamsSI) -> dict[str, Any]
+def zone_engineering_params_from_dict(payload: Mapping[str, Any] | None) -> ZoneEngineeringParamsSI
+def node_engineering_params_to_dict(params: NodeEngineeringParamsSI) -> dict[str, Any]
+def node_engineering_params_from_dict(payload: Mapping[str, Any] | None) -> NodeEngineeringParamsSI
+def edge_engineering_params_to_dict(params: EdgeEngineeringParamsSI) -> dict[str, Any]
+def edge_engineering_params_from_dict(payload: Mapping[str, Any] | None) -> EdgeEngineeringParamsSI
+def resolve_evaporator_flow_si(evap: EvaporatorParamsSI, zone_params: ZoneEngineeringParamsSI, *, fluid_name: str | None=None, secondary_fluid: SecondaryFluidSpecSI | None=None, sat_ref: SaturationReference=SaturationReference.DEW, fallback_p_pa: float=300000.0) -> ResolvedEvaporatorFlowSI
+def resolve_compressor_discharge_state_si(comp: CompressorParamsSI, fluid_name: str, *, sat_ref: SaturationReference=SaturationReference.DEW) -> ResolvedCompressorDischargeSI
+def resolve_condenser_outlet_state_si(cond: CondenserParamsSI, fluid_name: str, *, sat_ref: SaturationReference=SaturationReference.BUBBLE) -> FluidStateSI
+def resolve_valve_node_zeta_si(valve: ValveNodeParamsSI, inner_diameter_m: float, roughness_m: float=1.5e-06) -> float
+def resolve_edge_insulation_heat_si(edge_params: EdgeEngineeringParamsSI, zone_params: ZoneEngineeringParamsSI, *, pipe: PipeSnapshotSI, length_m: float, fluid_temp_k: float, manual_ambient_heat_w: float=0.0) -> tuple[float, PipeInsulationResultSI | None]
+def compute_diversified_edge_flow_si(sum_leaf_flows_kg_s: float, max_single_leaf_flow_kg_s: float, active_leaf_count: int, simultaneity_factor: float=1.0) -> float
 
 ### src/coolnet/project/history.py
 int: coolnet.project.models

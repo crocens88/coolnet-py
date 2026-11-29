@@ -23,12 +23,13 @@
 1. **[DONE] Etap A1 (Fala 1 + Sesja A1-QA):**
    - `[DONE]` `core/thermal_insulation.py`, `core/compliance.py`, `ui/underlay_geometry.py`.
    - `[DONE]` Wydzielenie `ui/quick_pipe_calc.py`, calkowite usuniecie `gui_sandbox.py` (`[CLEAN-A1-01]`) oraz aktualizacja in-place w `SchematicInspectorPanel` (`[PERF-M6-01]`).
-2. **[IN PROGRESS] Fala 2 — Karty parametrow elementow i silnik auto-doboru sieci (2 niezalezne czaty `/programista`, model `Sredni`):**
-   - `[TODO] Krok A2.1 (P3 + P4):` `src/coolnet/project/element_params.py` + `tests/test_element_params.py` — karty parametrow technologicznych dla 7 klas obiektow (Strefa, Parownik/Chlodnica, Sprezarka, Skraplacz/Gas Cooler, Trojnik/Redukcja, Zawor, Rura z izolacja i klodka srednicy), serializacja JSON oraz translator SI.
-   - `[TODO] Krok A3.1 (P2):` `src/coolnet/core/network_sizing.py` + `tests/test_network_sizing.py` — automatyczny dobor srednic calej drzewiastej sieci z poszanowaniem `locked_edge_ids`, budzetem $\Delta T_{\text{sat}}$, korekta na sciezce krytycznej i detekcja *double riser*.
+2. **[IN PROGRESS] Fala 2 — Karty parametrow elementow i silnik auto-doboru sieci:**
+   - `[DONE] Krok A2.1 (P3 + P4):` `src/coolnet/project/element_params.py` + `tests/test_element_params.py` (12 testow `pytest` + `hypothesis`, karty 7 klas obiektow, serializacja JSON, translatory SI).
+   - `[IN PROGRESS] Krok A3.1 (P2):` `src/coolnet/core/network_sizing.py` + `tests/test_network_sizing.py` — odblokowano Pre-Mortem, oczekuje na raport koncowy od `/programista`.
 3. **[TODO] Sesja A2-QA (`/tester`, model `Sredni`):**
    - Migracja schematu projektu `v1 -> v2` w `project/models.py`, `project/persistence.py`, `project/runner.py` i `ui/bom_opex.py`.
    - Podpiecie kart parametrow technologicznych w `SchematicInspectorPanel` oraz akcji `Auto-dobor sieci` w GUI (`Undo/Redo`).
+   - Poprawka bisekcji zeotropowej w `core/thermo.py` (`[FIX-A2-03]`).
 4. **[TODO] Etap A3B — Widok zgodnosci normowej EN 378 / F-gaz / PED (`ui/compliance_panel.py` + integracja z `main_window.py`).**
 5. **[TODO] Etap A4 — Renderer podkladu PNG/JPG (`Pillow`) i miarka na plotnie (`ui/underlay_renderer.py` + integracja z `SchematicCanvasV2`).**
 6. **[TODO] Etap A5 — Dystrybucja Standalone Windows `CoolNet.exe` (`PyInstaller` + test dymny + wydanie `v0.9.0-alpha`).**
@@ -36,6 +37,7 @@
 ## 4. Rejestr odlozonych zadan na Sesje A2-QA
 1. **[INTEG-A2-01]** Osadzenie struktur z `element_params.py` w `ProjectZoneSI` / `ProjectNodeSI` / `ProjectEdgeSI` (schemat `PROJECT_SCHEMA_VERSION = 2` z pelna migracja `v0/v1 -> v2`) i automatyczne przeliczanie kart w `runner.py`.
 2. **[INTEG-A2-02]** Rozbudowa `SchematicInspectorPanel` (z zachowaniem szybkiego odswiezania in-place!) o edycje pol kart urzadzen, izolacji rury i klodki srednicy + przycisk `Auto-dobor sieci`.
+3. **[FIX-A2-03]** `src/coolnet/core/thermo.py`: w `saturation_from_temperature_si` dla mieszanin zeotropowych (`R448A.mix`) obnizyc gorny kraniec bisekcji cisnieniowej ponizej strefy niestabilnej `0.99 * p_crit` (lub uzyc bezpiecznego przedzialu po `saturation_from_pressure_si`), a nastepnie uproscic obejscie `# FIX` w `element_params.py`.
 
 ## 5. Rejestr decyzji architektonicznych (ADR)
 - **ADR-A1-01:** Zamkniecie Pre-Alfy (`v0.5.0-prealpha`), usuniecie `gui_sandbox.py` na rzecz `ui/quick_pipe_calc.py` i in-place update w inspektorze.
@@ -43,5 +45,6 @@
 - **ADR-A4-01:** Obsluga podkladow PNG/JPG przez `Pillow` z wycinaniem widocznego kadru (*viewport crop*).
 
 ## 6. Dokladny nastepny krok
-1. Odebrac zalegly raport tekstowy z Sesji A1-QA oraz 2 raporty z **Fali 2** (`element_params.py`, `network_sizing.py`).
-2. Wystawic zlecenie na migracje schematu `v1 -> v2` i integracje kart elementow oraz auto-doboru w GUI.
+1. W nowym czacie `/boss` zweryfikowac i ewentualnie zaktualizowac skille `boss`, `tester`, `programista` (scisle pojedynczo!).
+2. Odebrac raport z **Kroku A3.1** (`network_sizing.py`) lub wystawic go ponownie, jesli nie zostal domkniety.
+3. Wystawic `ZLECENIE DLA TESTERA` na **Sesje A2-QA** (`[INTEG-A2-01]`, `[INTEG-A2-02]`, `[FIX-A2-03]`).
