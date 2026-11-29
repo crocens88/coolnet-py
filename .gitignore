@@ -18,3 +18,4 @@ build/
 .vscode/
 .DS_Store
 Thumbs.db
+.llm_session_active.json

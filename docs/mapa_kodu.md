@@ -7,6 +7,7 @@
 - `pyproject.toml`
 - `.gitignore`
 - `docs/dziennik_operacyjny_i_status_projektu.md`
+- `docs/llm_metrics.md`
 - `docs/mapa_kodu.md`
 - `docs/mapa_zrealizowanego_kodu_pami_techniczna.md`
 - `docs/ramowy_plan_projektu_coolnet_py.md`
@@ -20,6 +21,7 @@
 - `docs/zeszyt_07_projekt_i_trwalosc.md`
 - `docs/zeszyt_08_interfejs_plotno_i_raporty.md`
 - `scripts/check.ps1`
+- `scripts/llm_log.ps1`
 - `tools/sync_map.py`
 - `src/coolnet/__init__.py`
 - `src/coolnet/catalog/__init__.py`
@@ -59,6 +61,9 @@
 - `src/coolnet/ui/canvas_widget.py`
 - `src/coolnet/ui/graph_editing.py`
 - `src/coolnet/ui/main_window.py`
+- `src/coolnet/ui/module_panels.py`
+- `src/coolnet/ui/schematic_canvas_v2.py`
+- `src/coolnet/ui/schematic_panels_v2.py`
 - `src/coolnet/ui/session_controller.py`
 - `src/coolnet/ui/unit_presenter.py`
 - `src/coolnet/ui/workbench_helpers.py`
@@ -97,6 +102,9 @@
 - `tests/test_ui_canvas_widget.py`
 - `tests/test_ui_graph_editing.py`
 - `tests/test_ui_main_window.py`
+- `tests/test_ui_module_panels.py`
+- `tests/test_ui_schematic_canvas_v2.py`
+- `tests/test_ui_schematic_panels_v2.py`
 - `tests/test_ui_session_controller.py`
 - `tests/test_ui_unit_presenter.py`
 - `tests/test_ui_workbench_helpers.py`
@@ -1749,6 +1757,136 @@ Main Tkinter/ttk workspace window integrating all CoolNet-Py M5 UI layers.
     - `def run_quick_calculator(self) -> GuiCalculationOutput`
 - **Funkcje:**
   - `def launch_main_window(*, project_path: Path | str | None=None, template_id: ProjectTemplateId | str | None=None) -> None`
+
+### `src/coolnet/ui/module_panels.py`
+Self-contained ASCII-PL ttk module panels for the CoolNet GUI v2 Workbench.
+- **Importy wewnętrzne:** `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.core.network_solver`, `coolnet.core.pipe_solver`, `coolnet.core.refrigeration_diag`, `coolnet.core.thermo`, `coolnet.core.units`, `coolnet.gui_sandbox`, `coolnet.project.models`, `coolnet.project.templates`, `coolnet.ui.bom_opex`, `coolnet.ui.session_controller`, `coolnet.ui.workbench_helpers`
+- **Stałe:**
+  - `WORKBENCH_MODULE_KEYS: Final[tuple[str, ...]] = ('start', 'network', 'quick_pipe', 'fluid', 'fittings', 'bom', 'opex')`
+- **Klasy:**
+  - `class ModulePanelError(ValueError)`
+  - `class StartModulePanel(ttk.Frame)`
+    - `def __init__(self, master: tk.Misc | None=None, *, on_navigate_module: Callable[[str], None] | None=None, on_open_template: Callable[[ProjectTemplateId], None] | None=None, on_open_recent: Callable[[Path], None] | None=None, recent_files: Sequence[Path | str]=()) -> None`
+    - `@property def recent_files(self) -> tuple[Path, ...]`
+    - `def set_recent_files(self, paths: Sequence[Path | str]) -> None`
+    - `def trigger_module(self, key: str) -> None`
+    - `def trigger_template(self, template_id: ProjectTemplateId) -> None`
+    - `def trigger_recent(self, path: Path | str) -> None`
+  - `class QuickPipeModulePanel(ttk.Frame)`
+    - `def __init__(self, master: tk.Misc | None, session: ProjectSessionController, catalog_repo: CatalogRepository, *, on_project_mutated: Callable[[], None] | None=None) -> None`
+    - `@property def last_output(self) -> GuiCalculationOutput | None`
+    - `def select_pipe(self, pipe_id: str) -> None`
+    - `def load_from_selected_edge(self, edge_id: str | None=None) -> bool`
+    - `def run_calculation(self) -> GuiCalculationOutput`
+    - `def apply_to_selected_edge(self, edge_id: str | None=None) -> bool`
+  - `class FluidModulePanel(ttk.Frame)`
+    - `def __init__(self, master: tk.Misc | None, session: ProjectSessionController, *, on_project_mutated: Callable[[], None] | None=None) -> None`
+    - `def refresh_saturation_table(self) -> tuple[SaturationRowSI, ...]`
+    - `def calculate_state_point(self) -> FluidStateCalcResultSI | None`
+    - `def apply_to_active_zone(self) -> bool`
+  - `class FittingsModulePanel(ttk.Frame)`
+    - `def __init__(self, master: tk.Misc | None, session: ProjectSessionController, catalog_repo: CatalogRepository, *, on_project_mutated: Callable[[], None] | None=None) -> None`
+    - `@property def basket_zeta_sum(self) -> float`
+    - `def convert_current_input(self) -> ValveLossConversionSI | None`
+    - `def add_converted_to_basket(self, label: str='Element') -> float`
+    - `def clear_basket(self) -> None`
+    - `def apply_sum_to_selected_edge(self, edge_id: str | None=None) -> bool`
+  - `class BomCostModulePanel(ttk.Frame)`
+    - `def __init__(self, master: tk.Misc | None, session: ProjectSessionController, *, price_catalog: PriceCatalog | None=None) -> None`
+    - `@property def last_report(self) -> ProjectBomCostReport | None`
+    - `@property def price_catalog(self) -> PriceCatalog`
+    - `@property def live_sync(self) -> bool`
+    - `def set_live_sync(self, enabled: bool) -> None`
+    - `def refresh_bom(self) -> ProjectBomCostReport`
+    - `def on_session_updated(self) -> ProjectBomCostReport | None`
+    - `def load_catalog_from_path(self, path: Path | str) -> PriceCatalog`
+    - `def save_catalog_to_path(self, path: Path | str) -> Path`
+  - `class OpexModulePanel(ttk.Frame)`
+    - `def __init__(self, master: tk.Misc | None, session: ProjectSessionController, catalog_repo: CatalogRepository, *, price_catalog: PriceCatalog | None=None, on_project_mutated: Callable[[], None] | None=None) -> None`
+    - `@property def last_comparison(self) -> OpexComparisonResult | None`
+    - `def load_from_selected_edge(self, edge_id: str | None=None) -> bool`
+    - `def run_comparison(self) -> OpexComparisonResult | None`
+    - `def apply_winner_to_selected_edge(self, edge_id: str | None=None) -> bool`
+- **Funkcje:**
+  - `def to_ascii_pl(text: str) -> str`
+
+### `src/coolnet/ui/schematic_canvas_v2.py`
+Widzet plotna schematycznego CAD v2 (tkinter/ttk, ASCII-PL) bez Inspektora i tabel.
+- **Importy wewnętrzne:** `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.core.refrigeration_diag`, `coolnet.project.models`, `coolnet.ui.canvas_geometry`, `coolnet.ui.canvas_widget`, `coolnet.ui.graph_editing`, `coolnet.ui.session_controller`, `coolnet.ui.unit_presenter`, `coolnet.ui.workbench_helpers`
+- **Klasy:**
+  - `class SchematicCanvasV2Error(ValueError)`
+  - `class ColorSchemeMode(StrEnum)`
+    - `DIAGNOSTIC = 'diagnostic'`
+    - `ZONE = 'zone'`
+  - `class EditorToolMode(StrEnum)`
+    - `SELECT = 'select'`
+    - `PLACE_NODE = 'place_node'`
+    - `DRAW_EDGE = 'draw_edge'`
+  - `class SchematicCanvasV2(ttk.Frame)`
+    - `def __init__(self, master: tk.Misc, session: ProjectSessionController, catalog_repo: CatalogRepository, *, width: int=800, height: int=560, grid_step: float=DEFAULT_GRID_STEP, snap_to_grid: bool=True, show_grid: bool=True, on_selection_changed: Callable[[SessionSelectionState], None] | None=None, on_project_mutated: Callable[[], None] | None=None, on_open_in_quick_pipe: Callable[[str], None] | None=None, on_open_in_fittings: Callable[[str], None] | None=None, on_status_message: Callable[[str], None] | None=None) -> None`
+    - `@property def canvas(self) -> tk.Canvas`
+    - `@property def camera(self) -> Camera2D`
+    - `@property def tool_mode(self) -> EditorToolMode`
+    - `@property def active_palette_symbol(self) -> SchematicSymbolKind | None`
+    - `@property def color_scheme(self) -> ColorSchemeMode`
+    - `@property def show_grid(self) -> bool`
+    - `@property def snap_to_grid(self) -> bool`
+    - `@property def is_dragging(self) -> bool`
+    - `@property def active_tooltip_text(self) -> str | None`
+    - `def set_tool_select(self) -> None`
+    - `def set_tool_place_node(self, symbol: SchematicSymbolKind) -> None`
+    - `def set_tool_draw_edge(self, source_node_id: str | None=None) -> None`
+    - `def set_color_scheme(self, mode: ColorSchemeMode) -> None`
+    - `def set_show_grid(self, enabled: bool) -> None`
+    - `def set_snap_to_grid(self, enabled: bool) -> None`
+    - `def ensure_active_zone_positions(self, *, record_history: bool=False) -> bool`
+    - `def fit_to_zone(self) -> Camera2D`
+    - `def center_on_target(self, target_kind: str, target_id: str | None) -> Camera2D`
+    - `def zoom_at_screen_point(self, zoom_factor: float, x_px: float, y_px: float) -> Camera2D`
+    - `def pan_by_pixels(self, dx_px: float, dy_px: float) -> Camera2D`
+    - `def get_label_offset(self, edge_id: str) -> CanvasPoint2D`
+    - `def set_label_offset(self, edge_id: str, offset_px: CanvasPoint2D) -> None`
+    - `def export_label_offsets(self) -> dict[str, CanvasPoint2D]`
+    - `def load_label_offsets(self, offsets: Mapping[str, CanvasPoint2D]) -> None`
+    - `def hit_test_direct(self, x_px: float, y_px: float) -> HitTestResult`
+    - `def handle_pointer_down(self, x_px: float, y_px: float, *, additive: bool=False, shift: bool=False) -> HitTestResult`
+    - `def handle_pointer_move(self, x_px: float, y_px: float, *, shift: bool=False) -> None`
+    - `def handle_pointer_up(self, x_px: float, y_px: float, *, shift: bool=False) -> None`
+    - `def build_context_menu_actions(self, x_px: float, y_px: float) -> tuple[str, ...]`
+    - `def apply_quick_fix(self, edge_id: str) -> QuickFixSuggestion | None`
+    - `def split_edge_at(self, edge_id: str, alpha: float=0.5) -> bool`
+    - `def reverse_edge(self, edge_id: str) -> bool`
+    - `def duplicate_node(self, node_id: str) -> str | None`
+    - `def delete_selected_elements(self) -> bool`
+    - `def apply_auto_layout(self) -> bool`
+    - `def redraw(self) -> None`
+
+### `src/coolnet/ui/schematic_panels_v2.py`
+Right-hand no-empty-state Inspector with PoC Quick-Fix and bottom read-only tables (v2).
+- **Importy wewnętrzne:** `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.core.network_topology`, `coolnet.core.validation`, `coolnet.project.models`, `coolnet.ui.calc_coordinator`, `coolnet.ui.session_controller`, `coolnet.ui.unit_presenter`, `coolnet.ui.workbench_helpers`
+- **Klasy:**
+  - `class SchematicPanelsV2Error(ValueError)`
+  - `class SchematicInspectorPanel(ttk.Frame)`
+    - `def __init__(self, master: tk.Misc, session: ProjectSessionController, catalog_repo: CatalogRepository, *, on_project_mutated: Callable[[], None] | None=None, on_status_message: Callable[[str], None] | None=None) -> None`
+    - `@property def inspector_mode(self) -> str`
+    - `@property def inspector_buffers(self) -> dict[str, InspectorFieldBuffer]`
+    - `@property def current_quick_fix(self) -> QuickFixSuggestion | None`
+    - `def refresh(self) -> None`
+    - `def on_preferences_changed(self, old_prefs: DisplayPreferencesSI, new_prefs: DisplayPreferencesSI) -> None`
+    - `def set_field_text(self, field_name: str, new_text: str) -> None`
+    - `def apply_changes(self) -> bool`
+    - `def apply_quick_fix(self) -> QuickFixSuggestion | None`
+    - `def focus_field(self, field_name: str) -> bool`
+  - `class SchematicBottomTablesPanel(ttk.Frame)`
+    - `def __init__(self, master: tk.Misc, session: ProjectSessionController, *, on_selection_changed: Callable[[SessionSelectionState], None] | None=None, on_center_target: Callable[[str, str | None], None] | None=None, on_diagnostic_navigated: Callable[[DiagnosticNavigationTarget], None] | None=None) -> None`
+    - `@property def notebook(self) -> ttk.Notebook`
+    - `@property def nodes_tree(self) -> ttk.Treeview`
+    - `@property def edges_tree(self) -> ttk.Treeview`
+    - `@property def diagnostics_tree(self) -> ttk.Treeview`
+    - `@property def diagnostic_entries(self) -> tuple[DiagnosticCenterEntry, ...]`
+    - `def refresh(self) -> None`
+    - `def sort_tree_by_column(self, tree: ttk.Treeview, column: str, *, descending: bool | None=None) -> bool`
+    - `def navigate_to_diagnostic_index(self, index: int) -> DiagnosticNavigationTarget`
 
 ### `src/coolnet/ui/session_controller.py`
 Headless document session controller for CoolNet UI.
