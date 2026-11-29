@@ -54,6 +54,7 @@
 - src/coolnet/ui/calc_coordinator.py
 - src/coolnet/ui/canvas_geometry.py
 - src/coolnet/ui/canvas_widget.py
+- src/coolnet/ui/engineering_cards.py
 - src/coolnet/ui/graph_editing.py
 - src/coolnet/ui/main_window.py
 - src/coolnet/ui/module_panels.py
@@ -64,7 +65,7 @@
 - src/coolnet/ui/underlay_geometry.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 51 plikow
+- tests/: 52 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -775,6 +776,24 @@ class SchematicCanvasWidget(ttk.Frame)
   def redraw(self) -> None
   def destroy(self) -> None
 def compute_grid_render_plan(camera: Camera2D, viewport_width_px: float, viewport_height_px: float, *, base_grid_step: float=DEFAULT_GRID_STEP, min_pixel_spacing: float=MIN_GRID_PIXEL_SPACING) -> GridRenderPlan
+
+### src/coolnet/ui/engineering_cards.py
+int: coolnet.core.thermal_insulation, coolnet.project.element_params, coolnet.project.models, coolnet.ui.unit_presenter
+class EngineeringCardsError(ValueError)
+class EngineeringCardsSection(ttk.Frame)
+  def __init__(self, master: tk.Misc, *, on_structure_changed: Callable[[], None] | None=None) -> None
+  @property def layout_key(self) -> tuple[str, str]
+  @property def quantity_buffers(self) -> dict[str, InspectorFieldBuffer]
+  @property def field_widgets(self) -> dict[str, tk.Widget]
+  def destroy(self) -> None
+  def set_field_value(self, field_name: str, value: str | bool) -> None
+  def bind_zone(self, params: ZoneEngineeringParamsSI | None, prefs: DisplayPreferencesSI) -> None
+  def bind_node(self, params: NodeEngineeringParamsSI | None, prefs: DisplayPreferencesSI) -> None
+  def bind_edge(self, params: EdgeEngineeringParamsSI | None, prefs: DisplayPreferencesSI) -> None
+  def on_preferences_changed(self, old_prefs: DisplayPreferencesSI, new_prefs: DisplayPreferencesSI) -> None
+  def build_zone_params(self, base: ZoneEngineeringParamsSI | None, prefs: DisplayPreferencesSI) -> ZoneEngineeringParamsSI
+  def build_node_params(self, base: NodeEngineeringParamsSI | None, prefs: DisplayPreferencesSI) -> NodeEngineeringParamsSI
+  def build_edge_params(self, base: EdgeEngineeringParamsSI | None, prefs: DisplayPreferencesSI) -> EdgeEngineeringParamsSI
 
 ### src/coolnet/ui/graph_editing.py
 int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.network_topology, coolnet.core.validation, coolnet.project.models, coolnet.ui.canvas_geometry

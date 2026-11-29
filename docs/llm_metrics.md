@@ -39,11 +39,13 @@
 | 2026-11-29 22:21 | A2-QA-1 | Tester | Sredni | default | 2 | 8882 | 85247 | - | OK | src\coolnet\core\thermo.py; src\coolnet\project\element_params.py; src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\project\runner.py; src\coolnet\ui\bom_opex.py; tests\test_project_models.py; tests\test_project_persistence.py; tests\test_project_v2_migration.py | Reset stale CoolProp AbstractState density guess in zeotropic PQ_INPUTS |
 | 2026-11-29 22:47 | qa_xdist_and_top5_perf | Tester | Sredni | default | 1 | 3105 | 29481 | - | FAIL | pyproject.toml; scripts\check.ps1; src\coolnet\core\thermo.py; src\coolnet\project\element_params.py; tests\test_network_sizing.py | pytest-xdist config + AbstractState in compressor + _SAT_T_CACHE + cached copper series |
 | 2026-11-29 22:57 | qa_xdist_and_top5_perf | Tester | Sredni | default | 2 | 3838 | 36365 | - | OK | pyproject.toml; scripts\check.ps1; src\coolnet\core\thermo.py; src\coolnet\project\element_params.py; tests\test_network_sizing.py; src\coolnet\ui\canvas_geometry.py | pytest-xdist config + thermo/compressor/sizing optimizations + canvas_geometry epsilon fix |
+| 2026-11-29 23:47 | A2.2_engineering_cards | Programista | Sredni | default | 0 | 1697 | 17562 | - | FAIL | src\coolnet\ui\engineering_cards.py; tests\test_engineering_cards.py | 1. strzal |
+| 2026-11-29 23:49 | A2.2_engineering_cards | Programista | Sredni | default | 1 | 1710 | 17652 | - | OK | src\coolnet\ui\engineering_cards.py; tests\test_engineering_cards.py | Poprawka E501 i czystego ASCII dla symbolu stopnia |
 
 ## Podsumowanie wedlug modelu
 
 | Model | Sesje | Poprawki | Linie_kodu | Suma_tok_est | Srednio_tok | Sr_myslenie_s |
 |---|---:|---:|---:|---:|---:|---:|
-| Sredni | 25 | 30 | 79105 | 791718 | 31669 | - |
+| Sredni | 27 | 31 | 82512 | 826932 | 30627 | - |
 | Carbon | 9 | 18 | 16390 | 161698 | 17966 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |
