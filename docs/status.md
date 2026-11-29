@@ -10,7 +10,7 @@
 
 ## 2. Srodowisko i bramka jakosci
 - **Repozytorium:** `crocens88/coolnet-py` (`main`, Trunk-Based Development).
-- **Pelna bramka:** `.\scripts\check.ps1` (`ruff check .` + `pytest -q -n auto --dist worksteal` + `python .\tools\sync_map.py --check`).
+- **Pelna bramka:** `.\scripts\check.ps1` (`ruff check .` + `pytest -q -n 4 --dist worksteal` + `python .\tools\sync_map.py --check`).
 - **Mapa kodu AST:** `python .\tools\sync_map.py` -> `docs/mapa_kodu.md`.
 - **Higiena kontekstu do nowych czatow `/boss`:** zalaczaj `docs/status.md`, `docs/mapa_kodu.md` oraz `docs/zeszyt_09_alfa_inzynieria_i_podklad.md`.
 
