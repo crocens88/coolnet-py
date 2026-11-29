@@ -73,3 +73,8 @@ Każdy zeszyt powstaje jako osobny plik przed rozpoczęciem kodowania danego obs
 * **Zeszyt 06 (`zeszyt_06_topologia_i_solver_sieci.md`):** Strefy ciśnienia, reguły poprawności grafu, mieszanie strumieni i entalpii w trójnikach, warianty propagacji ciśnień, pętla zbieżności gęstości i ścieżka krytyczna. *(Etap M3)*
 * **Zeszyt 07 (`zeszyt_07_projekt_i_historia_zmian.md`):** Cykl życia pliku projektu, wersjonowanie i migracja starszych plików, odporność na uszkodzenia, autozapis, szablony i logika cofania operacji. *(Etap M3)*
 * **Zeszyt 08 (`zeszyt_08_interfejs_plotno_i_raporty.md`):** Ergonomia rysowania schematu, reguły edycji graficznej (przecinanie rur, zliczanie kolan), wizualizacja diagnostyki, eksporty i zestawienie BOM. *(Etapy M4–M5)*
+
+---
+
+## 5. Rozszerzenie Etapow M4-M5 (Wersja Modulowa GUI v2)
+- Polaczenie edytora schematu sieci (rury skosne z przyciaganiem co 45 stopni, nawigacja CAD, symbole chlodnicze, szybka naprawa srednicy) z pionowym przelacznikiem zintegrowanych modulow inzynierskich (Ekran Start, Szybki odcinek, Czynnik, Armatura, BOM z wycena i ekwiwalentem emisji, porownanie ekonomiczne CAPEX/OPEX) przy zachowaniu pelnej separacji logiki obliczeniowej od warstwy okienkowej.

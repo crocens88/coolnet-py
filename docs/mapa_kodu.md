@@ -53,6 +53,7 @@
 - `src/coolnet/project/persistence.py`
 - `src/coolnet/project/runner.py`
 - `src/coolnet/project/templates.py`
+- `src/coolnet/ui/bom_opex.py`
 - `src/coolnet/ui/calc_coordinator.py`
 - `src/coolnet/ui/canvas_geometry.py`
 - `src/coolnet/ui/canvas_widget.py`
@@ -60,6 +61,7 @@
 - `src/coolnet/ui/main_window.py`
 - `src/coolnet/ui/session_controller.py`
 - `src/coolnet/ui/unit_presenter.py`
+- `src/coolnet/ui/workbench_helpers.py`
 - `tests/test_catalog_factory_data.py`
 - `tests/test_catalog_losses.py`
 - `tests/test_catalog_models.py`
@@ -89,6 +91,7 @@
 - `tests/test_sync_map.py`
 - `tests/test_thermo.py`
 - `tests/test_two_phase.py`
+- `tests/test_ui_bom_opex.py`
 - `tests/test_ui_calc_coordinator.py`
 - `tests/test_ui_canvas_geometry.py`
 - `tests/test_ui_canvas_widget.py`
@@ -96,6 +99,7 @@
 - `tests/test_ui_main_window.py`
 - `tests/test_ui_session_controller.py`
 - `tests/test_ui_unit_presenter.py`
+- `tests/test_ui_workbench_helpers.py`
 - `tests/test_units.py`
 - `tests/test_validation.py`
 
@@ -1381,6 +1385,123 @@ Factory project templates and reference SI network layouts for CoolNet.
   - `def create_project_from_template_si(template_id: ProjectTemplateId | str, *, name: str | None=None, author: str='', description: str | None=None, project_id: str | None=None, now_utc: str | None=None, repo: CatalogRepository | None=None) -> CoolNetProjectSI`
   - `def export_project_as_template_si(project: CoolNetProjectSI, *, name: str | None=None, author: str='', description: str | None=None, project_id: str | None=None, now_utc: str | None=None) -> CoolNetProjectSI`
 
+### `src/coolnet/ui/bom_opex.py`
+Headless BOM, GWP/CO2e, price catalog, and CAPEX/OPEX pipe comparison helpers.
+- **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.core.pipe_solver`, `coolnet.core.refrigeration_diag`, `coolnet.project.models`, `coolnet.project.runner`
+- **Stałe:**
+  - `BOM_CEIL_EPS: Final[float] = 1e-12`
+  - `DIAMETER_DIFF_TOL_M: Final[float] = 1e-06`
+  - `DEFAULT_PRICE_CATALOG_REL_PATH: Final[str] = 'data/price_catalog.json'`
+  - `DEFAULT_FLUID_GWP_100: Final[dict[str, float]] = _build_default_gwp_map()`
+- **Klasy:**
+  - `class BomOpexError(ValueError)`
+  - `@dataclass(frozen=True, slots=True) class PriceCatalog`
+    - `currency: str = 'PLN'`
+    - `pipe_price_per_m: tuple[tuple[str, float], ...] = ()`
+    - `material_fallback_price_per_kg: tuple[tuple[str, float], ...] = (('cu_dhp', 62.0), ('cufe2p_k65', 78.0), ('steel_carbon', 14.0), ('steel_stainless', 34.0), ('ppr', 18.0), ('pe100', 16.0))`
+    - `insulation_base_price_per_m: float = 12.0`
+    - `insulation_slope_pln_per_m_per_m_od: float = 380.0`
+    - `fitting_default_price_pcs: float = 35.0`
+    - `fitting_price_pcs: tuple[tuple[str, float], ...] = ()`
+    - `fluid_price_per_kg: tuple[tuple[str, float], ...] = ()`
+    - `default_fluid_price_per_kg: float = 85.0`
+    - `electricity_price_per_kwh: float = 0.85`
+    - `operating_hours_per_year: float = 4000.0`
+    - `cop_penalty_per_k: float = 0.03`
+    - `pump_efficiency: float = 0.65`
+  - `@dataclass(frozen=True, slots=True) class BomPipeRow`
+    - `pipe_id: str`
+    - `material_id: str`
+    - `material_name: str`
+    - `label: str`
+    - `outer_diameter_m: float`
+    - `wall_thickness_m: float`
+    - `inner_diameter_m: float`
+    - `max_pressure_pa: float`
+    - `net_length_m: float`
+    - `gross_length_m: float`
+    - `net_dry_mass_kg: float`
+    - `gross_dry_mass_kg: float`
+    - `internal_volume_m3: float`
+    - `insulation_length_m: float`
+    - `fluid_charge_kg: float | None`
+    - `unit_pipe_price: float`
+    - `pipe_cost: float`
+    - `insulation_cost: float`
+  - `@dataclass(frozen=True, slots=True) class BomFittingRow`
+    - `fitting_id: str`
+    - `category: str`
+    - `name: str`
+    - `model_type: LossModelType`
+    - `parent_pipe_id: str`
+    - `parent_pipe_label: str`
+    - `net_count: int`
+    - `gross_count: int`
+    - `unit_price: float`
+    - `total_cost: float`
+  - `@dataclass(frozen=True, slots=True) class BomTopologicalNodeItem`
+    - `zone_id: str`
+    - `node_id: str`
+    - `kind: str`
+    - `description_ascii_pl: str`
+  - `@dataclass(frozen=True, slots=True) class BomZoneFluidSummary`
+    - `zone_id: str`
+    - `zone_name: str`
+    - `fluid_label: str`
+    - `is_solved: bool`
+    - `internal_volume_m3: float`
+    - `fluid_charge_kg: float | None`
+    - `gwp_100: float`
+    - `co2e_tonnes: float | None`
+    - `fluid_cost: float | None`
+  - `@dataclass(frozen=True, slots=True) class ProjectBomCostReport`
+    - `pipe_spare_factor: float`
+    - `fitting_spare_factor: float`
+    - `pipe_rows: tuple[BomPipeRow, ...]`
+    - `fitting_rows: tuple[BomFittingRow, ...]`
+    - `node_items: tuple[BomTopologicalNodeItem, ...]`
+    - `zone_fluids: tuple[BomZoneFluidSummary, ...]`
+    - `total_net_length_m: float`
+    - `total_gross_length_m: float`
+    - `total_dry_mass_gross_kg: float`
+    - `total_internal_volume_m3: float`
+    - `total_fluid_charge_kg: float | None`
+    - `total_co2e_tonnes: float | None`
+    - `pipes_capex: float`
+    - `insulation_capex: float`
+    - `fittings_capex: float`
+    - `fluid_capex: float | None`
+    - `total_capex_known: float`
+  - `@dataclass(frozen=True, slots=True) class PipeEconomicOptionResult`
+    - `pipe: PipeSnapshotSI`
+    - `run_result: PipeSegmentRunResultSI`
+    - `diagnostics: SegmentDiagnosticsResultSI`
+    - `capex_pipe_and_insulation: float`
+    - `power_loss_w: float`
+    - `annual_energy_kwh: float`
+    - `annual_opex_cost: float`
+    - `is_hydraulically_ok: bool`
+    - `is_oil_return_ok: bool`
+  - `@dataclass(frozen=True, slots=True) class OpexComparisonResult`
+    - `smaller_option: PipeEconomicOptionResult`
+    - `larger_option: PipeEconomicOptionResult`
+    - `delta_capex: float`
+    - `annual_opex_saving: float`
+    - `spbt_years: float | None`
+    - `recommended_pipe: PipeSnapshotSI`
+    - `recommendation_reason_ascii_pl: str`
+- **Funkcje:**
+  - `def get_fluid_gwp(fluid_name: str | None) -> float`
+  - `def default_price_catalog() -> PriceCatalog`
+  - `def pipe_unit_price_per_m(catalog: PriceCatalog, pipe: PipeSnapshotSI) -> float`
+  - `def insulation_unit_price_per_m(catalog: PriceCatalog, outer_diameter_m: float) -> float`
+  - `def save_price_catalog_json(catalog: PriceCatalog, path: Path | str=DEFAULT_PRICE_CATALOG_REL_PATH) -> Path`
+  - `def load_price_catalog_json(path: Path | str=DEFAULT_PRICE_CATALOG_REL_PATH, *, missing_ok: bool=True) -> PriceCatalog`
+  - `def export_price_catalog_csv(catalog: PriceCatalog, path: Path | str) -> Path`
+  - `def import_price_catalog_csv(path: Path | str, base_catalog: PriceCatalog | None=None) -> PriceCatalog`
+  - `def compute_project_bom_and_cost(project: CoolNetProjectSI, *, report: ProjectCalculationReportSI | None=None, catalog: PriceCatalog | None=None, zone_ids: Collection[str] | None=None, pipe_spare_factor: float=0.0, fitting_spare_factor: float=0.0, include_inactive_branches: bool=True, insulate_discharge: bool=False) -> ProjectBomCostReport`
+  - `def compare_pipe_opex_capex(*, pipe_a: PipeSnapshotSI, pipe_b: PipeSnapshotSI, zone: PipelineZone, length_m: float, mass_flow_kg_s: float, boundary: BoundaryStateInputSI, fluid_name: str | None=None, secondary_fluid: SecondaryFluidSpecSI | None=None, elevation_change_m: float=0.0, fittings: tuple[InstalledFittingSI, ...]=(), zeta_extra: float=0.0, min_load_fraction: float=1.0, cooling_capacity_w: float=20000.0, cop_base: float=3.0, pipe_spare_factor: float=0.0, max_acceptable_spbt_years: float=5.0, catalog: PriceCatalog | None=None) -> OpexComparisonResult`
+
 ### `src/coolnet/ui/calc_coordinator.py`
 - **Importy wewnętrzne:** `coolnet.core.validation`, `coolnet.project.models`, `coolnet.project.runner`
 - **Stałe:**
@@ -1786,6 +1907,81 @@ Headless presentation and bidirectional on-the-fly unit adapter for CoolNet UI.
   - `def classify_edge_visual_level(edge_id: str, zone_report: ZoneCalculationReportSI | None) -> VisualDiagnosticLevel`
   - `def classify_node_visual_level(node_id: str, zone: ProjectZoneSI, zone_report: ZoneCalculationReportSI | None) -> VisualDiagnosticLevel`
   - `def build_zone_presentation(zone: ProjectZoneSI, prefs: DisplayPreferencesSI, zone_report: ZoneCalculationReportSI | None=None) -> ZonePresentationView`
+
+### `src/coolnet/ui/workbench_helpers.py`
+Headless UI v2 helpers: ASCII-PL labels, geometry, Quick-Fix, graph edits, and tools.
+- **Importy wewnętrzne:** `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.core.network_topology`, `coolnet.core.refrigeration_diag`, `coolnet.core.thermo`, `coolnet.project.models`, `coolnet.project.runner`, `coolnet.ui.canvas_geometry`, `coolnet.ui.unit_presenter`
+- **Klasy:**
+  - `class WorkbenchHelperError(ValueError)`
+  - `class SchematicSymbolKind(StrEnum)`
+    - `EVAPORATOR = 'evaporator'`
+    - `COMPRESSOR = 'compressor'`
+    - `CONDENSER = 'condenser'`
+    - `TEE = 'tee'`
+    - `VALVE = 'valve'`
+  - `@dataclass(frozen=True, slots=True) class TwoLineEdgeLabel`
+    - `line1: str`
+    - `line2: str`
+    - `full_text: str`
+  - `@dataclass(frozen=True, slots=True) class LabelPlacement2D`
+    - `center_px: CanvasPoint2D`
+    - `bbox_px: CanvasRect2D`
+    - `collided_before_clamp: bool`
+  - `@dataclass(frozen=True, slots=True) class QuickFixSuggestion`
+    - `edge_id: str`
+    - `step_direction: int`
+    - `current_pipe: PipeSnapshotSI`
+    - `suggested_pipe: PipeSnapshotSI`
+    - `button_text_ascii_pl: str`
+    - `reason_ascii_pl: str`
+  - `@dataclass(frozen=True, slots=True) class SaturationRowSI`
+    - `p_sat_pa: float`
+    - `t_bubble_k: float`
+    - `t_dew_k: float`
+    - `glide_k: float`
+    - `rho_liq_kg_m3: float`
+    - `rho_vap_kg_m3: float`
+    - `h_latent_j_kg: float`
+  - `@dataclass(frozen=True, slots=True) class FluidStateCalcResultSI`
+    - `fluid: str`
+    - `p_abs_pa: float`
+    - `t_k: float`
+    - `rho_kg_m3: float`
+    - `h_j_kg: float`
+    - `s_j_kg_k: float`
+    - `quality: float | None`
+    - `phase: PhaseRegion`
+    - `t_bubble_k: float | None`
+    - `t_dew_k: float | None`
+    - `superheat_k: float | None`
+    - `subcooling_k: float | None`
+  - `@dataclass(frozen=True, slots=True) class ValveLossConversionSI`
+    - `inner_diameter_m: float`
+    - `friction_factor: float`
+    - `zeta: float`
+    - `kv_m3_h: float | None`
+    - `leq_m: float`
+    - `leq_over_d: float`
+- **Funkcje:**
+  - `def role_to_ascii_pl(role: NodeRole) -> str`
+  - `def zone_type_to_ascii_pl(zone_type: PipelineZone) -> str`
+  - `def visual_level_to_ascii_pl(level: VisualDiagnosticLevel) -> str`
+  - `def symbol_kind_to_ascii_pl(symbol: SchematicSymbolKind) -> str`
+  - `def default_role_for_symbol(symbol: SchematicSymbolKind, zone_type: PipelineZone) -> NodeRole`
+  - `def infer_node_symbol_kind(node: ProjectNodeSI, zone_type: PipelineZone) -> SchematicSymbolKind`
+  - `def snap_angle_45(anchor: CanvasPoint2D, target: CanvasPoint2D) -> CanvasPoint2D`
+  - `def format_two_line_edge_label(label_view: EdgeCanvasLabelView, level: VisualDiagnosticLevel) -> TwoLineEdgeLabel`
+  - `def compute_edge_label_placement(polyline_px: Sequence[CanvasPoint2D], viewport_width_px: float, viewport_height_px: float, *, obstacle_rects_px: Sequence[CanvasRect2D]=(), user_offset_px: CanvasPoint2D=_DEFAULT_USER_OFFSET_PX, label_width_px: float=168.0, label_height_px: float=34.0, perp_offset_px: float=20.0, margin_px: float=6.0) -> LabelPlacement2D`
+  - `def compute_edge_cumulative_dp_pa(edge_id: str, zone_report: ZoneCalculationReportSI | None) -> float | None`
+  - `def suggest_quick_fix_pipe(zone: ProjectZoneSI, edge_id: str, zone_report: ZoneCalculationReportSI | None, repo: CatalogRepository) -> QuickFixSuggestion | None`
+  - `def apply_pipe_to_edge(zone: ProjectZoneSI, edge_id: str, new_pipe: PipeSnapshotSI) -> ProjectZoneSI`
+  - `def insert_palette_node(zone: ProjectZoneSI, symbol: SchematicSymbolKind, position: CanvasPoint2D, *, node_id: str | None=None, label: str | None=None, elevation_m: float | None=0.0) -> tuple[ProjectZoneSI, ProjectNodeSI]`
+  - `def connect_nodes_direct(zone: ProjectZoneSI, source_node_id: str, target_node_id: str, pipe: PipeSnapshotSI, *, length_m: float=10.0, waypoints: Sequence[CanvasPoint2D]=(), edge_id: str | None=None) -> tuple[ProjectZoneSI, ProjectEdgeSI]`
+  - `def reverse_zone_edge(zone: ProjectZoneSI, edge_id: str) -> ProjectZoneSI`
+  - `def duplicate_zone_node(zone: ProjectZoneSI, node_id: str, *, offset: CanvasPoint2D=_DEFAULT_DUPLICATE_OFFSET_PX) -> tuple[ProjectZoneSI, ProjectNodeSI]`
+  - `def build_saturation_table_si(fluid_name: str, *, t_min_k: float=243.15, t_max_k: float=323.15, step_k: float=5.0, reference: SaturationReference=SaturationReference.DEW) -> tuple[SaturationRowSI, ...]`
+  - `def evaluate_fluid_point_si(fluid_name: str, p_abs_pa: float, *, t_k: float | None=None, superheat_k: float | None=None, subcooling_k: float | None=None) -> FluidStateCalcResultSI`
+  - `def convert_local_loss_metrics_si(inner_diameter_m: float, *, roughness_m: float=1.5e-06, friction_factor: float | None=None, zeta: float | None=None, kv_m3_h: float | None=None, leq_m: float | None=None, leq_over_d: float | None=None) -> ValveLossConversionSI`
 
 ### `src/coolnet/gui_sandbox.py`
 - **Importy wewnętrzne:** `coolnet.catalog.factory_data`, `coolnet.catalog.losses`, `coolnet.catalog.models`, `coolnet.catalog.repository`, `coolnet.cli.main`, `coolnet.core.hydraulics`, `coolnet.core.pipe_solver`, `coolnet.core.secondary_fluids`, `coolnet.core.thermo`, `coolnet.core.units`, `coolnet.core.validation`

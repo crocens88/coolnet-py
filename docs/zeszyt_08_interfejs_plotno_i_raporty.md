@@ -241,3 +241,21 @@ Schemat chłodniczy na płótnie jest rysunkiem funkcjonalno-izometrycznym, a ni
 
 ### (5) Trwałość i zależności logiczne
 - Wszystkie generatory eksportów działają zarówno z poziomu aplikacji okienkowej, jak i z wiersza poleceń (CLI), co umożliwia automatyczną walidację regresyjną raportów w testach akceptacyjnych.
+
+---
+
+## 8. Architektura Modulowa GUI v2, Ergonomia CAD i Wycena BOM/OPEX
+
+### 8.1. Uklad okna i zestaw modulow roboczych
+Interfejs dziala w modelu jednego aktywnego projektu wielostrefowego z lewym pionowym przelacznikiem siedmiu modulow w jednolitej polskiej konwencji znakowej bez znakow diakrytycznych:
+1. **Ekran Start:** kafelki modulow, ostatnio uzywane pliki oraz szybkie tworzenie projektu z szablonu.
+2. **Siec rurowa:** glowny edytor schematu strefowego z lewa zwijana paleta elementow (parownik, sprezarka, skraplacz, trojnik, zawor/opor, rura), menu kontekstowym pod prawym przyciskiem myszy, rurami pod dowolnym katem (z przyciaganiem katowym co 45 stopni przy wcisnietym klawiszu modyfikujacym), panoramowaniem srodkowym przyciskiem myszy lub spacja, powiekszaniem kolkiem pod kursorem oraz prawym inspektorem pokazujacym parametry strefy przy braku zaznaczenia.
+3. **Szybki odcinek:** dobor pojedynczej rury z dwukierunkowym przesylaniem danych z i do zaznaczonego odcinka sieci przez historie cofania.
+4. **Czynnik chlodniczy:** tabela nasycenia oraz kalkulator punktu stanu z mozliwoscia ustawienia czynnika i warunkow bazowych aktywnej strefy.
+5. **Armatura:** kalkulator oporow miejscowych i przelicznik wspolczynnika przeplywu na wspolczynnik oporu miejscowego oraz dlugosc rownowazna z mozliwoscia dopisania sumy oporow do zaznaczonej rury.
+6. **Zestawienie BOM i Wycena:** automatyczne zestawienie dlugosci i masy rur, dlugosci otuliny, ladunku czynnika w kilogramach i tonach ekwiwalentu dwutlenku wegla oraz kosztu materialowego wedlug zewnetrznego, edytowalnego cennika jednostkowego.
+7. **Analiza OPEX i dobor ekonomiczny:** porownanie dwoch sasiednich srednic rury zestawisjace roznice nakladu inwestycyjnego (rura i otulina) z rocznym kosztem energii wynikajacym ze straty temperatury nasycenia lub mocy pompowania oraz prostym czasem zwrotu nakladu.
+
+### 8.2. Bezkolizyjne etykiety dwuliniowe i szybka naprawa alarmow
+- Etykieta odcinka zawiera w pierwszym wierszu wymiar rury, predkosc i znacznik alarmu, a w drugim wierszu spadek cisnienia i spadek temperatury nasycenia; pozycja etykiety jest odsuwana prostopadle od osi rury, omija obwiednie symboli wezlow, nie wychodzi poza krawedz widoku i wspiera reczne przesuniecie przez uzytkownika.
+- Dla odcinka z przekroczona predkoscia maksymalna, przekroczonym spadkiem temperatury nasycenia lub brakiem powrotu oleju wyznaczana jest rekomendacja sasiedniego wymiaru z tego samego typoszeregu materialowego wykonywana jednym kliknieciem przez stos cofania zmian.
