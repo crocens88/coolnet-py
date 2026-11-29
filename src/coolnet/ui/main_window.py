@@ -11,7 +11,6 @@ from typing import Final
 from coolnet.catalog.models import FittingSnapshotSI
 from coolnet.catalog.repository import CatalogRepository
 from coolnet.core.validation import ValidationSeverity
-from coolnet.gui_sandbox import GuiCalculationOutput
 from coolnet.project.models import (
     CoolNetProjectSI,
     DisplayPreferencesSI,
@@ -41,6 +40,7 @@ from coolnet.ui.module_panels import (
     StartModulePanel,
     to_ascii_pl,
 )
+from coolnet.ui.quick_pipe_calc import GuiCalculationOutput
 from coolnet.ui.schematic_canvas_v2 import ColorSchemeMode, SchematicCanvasV2
 from coolnet.ui.schematic_panels_v2 import (
     SchematicBottomTablesPanel,
@@ -740,6 +740,9 @@ class CoolNetMainWindow(ttk.Frame):
         return dlg
 
     def refresh_all_views(self) -> None:
+        self._refresh_views_internal(include_inspector=True)
+
+    def _refresh_views_internal(self, *, include_inspector: bool) -> None:
         if self._destroyed:
             return
 
@@ -776,7 +779,8 @@ class CoolNetMainWindow(ttk.Frame):
         self._diagnostic_entries = snap.diagnostic_entries
 
         self._bottom_tables_panel.refresh()
-        self._inspector_panel.refresh()
+        if include_inspector:
+            self._inspector_panel.refresh()
         self._refresh_status_from_snapshot(snap)
 
     def _sync_zone_selector(
@@ -835,9 +839,11 @@ class CoolNetMainWindow(ttk.Frame):
     def set_display_preferences(self, new_prefs: DisplayPreferencesSI) -> None:
         old_prefs = self._session.project.preferences
         self._session.update_display_preferences(new_prefs)
+        if new_prefs == old_prefs:
+            self._update_units_indicator(new_prefs)
+            return
         self._inspector_panel.on_preferences_changed(old_prefs, new_prefs)
-        self._update_units_indicator(new_prefs)
-        self.refresh_all_views()
+        self._refresh_views_internal(include_inspector=False)
 
     def set_inspector_field_text(self, field_name: str, new_text: str) -> None:
         try:

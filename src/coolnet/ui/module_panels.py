@@ -23,12 +23,6 @@ from coolnet.core.pipe_solver import BoundaryStateInputSI
 from coolnet.core.refrigeration_diag import PipelineZone
 from coolnet.core.thermo import SaturationReference
 from coolnet.core.units import STANDARD_ATMOSPHERE_PA
-from coolnet.gui_sandbox import (
-    POPULAR_REFRIGERANTS,
-    GuiCalculationInput,
-    GuiCalculationOutput,
-    calculate_from_form,
-)
 from coolnet.project.models import ProjectEdgeSI, ProjectZoneSI, upsert_zone_edge
 from coolnet.project.templates import (
     ProjectTemplateId,
@@ -47,6 +41,12 @@ from coolnet.ui.bom_opex import (
     import_price_catalog_csv,
     load_price_catalog_json,
     save_price_catalog_json,
+)
+from coolnet.ui.quick_pipe_calc import (
+    POPULAR_REFRIGERANTS,
+    GuiCalculationInput,
+    GuiCalculationOutput,
+    calculate_from_form,
 )
 from coolnet.ui.session_controller import ProjectSessionController
 from coolnet.ui.workbench_helpers import (
@@ -880,7 +880,7 @@ class QuickPipeModulePanel(ttk.Frame):
         return True
 
     def run_calculation(self) -> GuiCalculationOutput:
-        """Delegate form calculation to coolnet.gui_sandbox.calculate_from_form."""
+        """Delegate form calculation to coolnet.ui.quick_pipe_calc.calculate_from_form."""
         pipe_id = self.pipe_id_var.get().split("|")[0].strip()
         p_in = _parse_finite_float(self.p_in_var.get(), "Cisnienie wlotowe", positive=True)
         state_val = _parse_finite_float(

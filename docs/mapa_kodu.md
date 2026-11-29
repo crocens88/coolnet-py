@@ -41,7 +41,6 @@
 - src/coolnet/core/two_phase.py
 - src/coolnet/core/units.py
 - src/coolnet/core/validation.py
-- src/coolnet/gui_sandbox.py
 - src/coolnet/project/__init__.py
 - src/coolnet/project/history.py
 - src/coolnet/project/models.py
@@ -56,6 +55,7 @@
 - src/coolnet/ui/graph_editing.py
 - src/coolnet/ui/main_window.py
 - src/coolnet/ui/module_panels.py
+- src/coolnet/ui/quick_pipe_calc.py
 - src/coolnet/ui/schematic_canvas_v2.py
 - src/coolnet/ui/schematic_panels_v2.py
 - src/coolnet/ui/session_controller.py
@@ -737,7 +737,7 @@ def sync_edge_elbows_to_bends(zone: ProjectZoneSI, edge_id: str, elbow_snapshot:
 def auto_layout_zone_tree(zone: ProjectZoneSI, *, layer_spacing: float=DEFAULT_LAYOUT_LAYER_SPACING, branch_spacing: float=DEFAULT_LAYOUT_BRANCH_SPACING, grid_step: float=DEFAULT_GRID_STEP, origin: CanvasPoint2D=_DEFAULT_LAYOUT_ORIGIN, only_missing_positions: bool=False) -> ProjectZoneSI
 
 ### src/coolnet/ui/main_window.py
-int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.validation, coolnet.gui_sandbox, coolnet.project.models, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.graph_editing, coolnet.ui.module_panels, coolnet.ui.schematic_canvas_v2, coolnet.ui.schematic_panels_v2, coolnet.ui.session_controller, coolnet.ui.unit_presenter
+int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.validation, coolnet.project.models, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.graph_editing, coolnet.ui.module_panels, coolnet.ui.quick_pipe_calc, coolnet.ui.schematic_canvas_v2, coolnet.ui.schematic_panels_v2, coolnet.ui.session_controller, coolnet.ui.unit_presenter
 DEFAULT_WINDOW_TITLE: Final[str] = 'CoolNet-Py'
 DEFAULT_WINDOW_GEOMETRY: Final[str] = '1280x800'
 SNAPSHOT_POLL_INTERVAL_MS: Final[int] = 50
@@ -791,7 +791,7 @@ class CoolNetMainWindow(ttk.Frame)
 def launch_main_window(*, project_path: Path | str | None=None, template_id: ProjectTemplateId | str | None=None) -> None
 
 ### src/coolnet/ui/module_panels.py
-int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_solver, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.thermo, coolnet.core.units, coolnet.gui_sandbox, coolnet.project.models, coolnet.project.templates, coolnet.ui.bom_opex, coolnet.ui.session_controller, coolnet.ui.workbench_helpers
+int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_solver, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.thermo, coolnet.core.units, coolnet.project.models, coolnet.project.templates, coolnet.ui.bom_opex, coolnet.ui.quick_pipe_calc, coolnet.ui.session_controller, coolnet.ui.workbench_helpers
 WORKBENCH_MODULE_KEYS: Final[tuple[str, ...]] = ('start', 'network', 'quick_pipe', 'fluid', 'fittings', 'bom', 'opex')
 class ModulePanelError(ValueError)
 class StartModulePanel(ttk.Frame)
@@ -837,6 +837,17 @@ class OpexModulePanel(ttk.Frame)
   def run_comparison(self) -> OpexComparisonResult | None
   def apply_winner_to_selected_edge(self, edge_id: str | None=None) -> bool
 def to_ascii_pl(text: str) -> str
+
+### src/coolnet/ui/quick_pipe_calc.py
+int: coolnet.catalog.factory_data, coolnet.catalog.losses, coolnet.catalog.models, coolnet.catalog.repository, coolnet.cli.main, coolnet.core.hydraulics, coolnet.core.pipe_solver, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.units, coolnet.core.validation
+POPULAR_REFRIGERANTS: Final[tuple[str, ...]] = ('R448A', 'R134a', 'R404A', 'R407C', 'R410A', 'R449A', 'R452A', 'R507A', 'R290', 'R600a', 'R717', 'R744', 'R1234yf', 'R1234ze(E)')
+dataclass GuiCalculationInput: medium_kind: str, fluid_name: str = 'R448A', glycol_percent: float = 0.0, glycol_conc_basis: str = 'mass', pipe_id: str = '', p_in: float = 3.5, p_unit: str = 'bar(a)', p_atm_pa: float = STANDARD_ATMOSPHERE_PA, state_mode: str = 'superheat', state_value: float = 8.0, length_m: float = 25.0, elevation_change_m: float = 0.0, flow_mode: str = 'mass', flow_value: float = 160.0, flow_unit: str = 'kg/h', power_delta_t_k: float = 5.0, direction: str = 'forward', fittings: tuple[tuple[str, int], ...] = (), out_p_unit: str = 'bar(a)', out_dp_unit: str = 'kPa'
+dataclass GuiCalculationOutput: ok: bool, status_level: str, headline: str, report_text: str, result: PipeSegmentRunResultSI | None = None, pipe_snapshot: PipeSnapshotSI | None = None, resolved_mass_flow_kg_s: float | None = None, resolved_glycol_mass_fraction: float | None = None, freeze_temp_c: float | None = None, freeze_margin_k: float | None = None, pipe_volume_l: float | None = None, fluid_charge_kg: float | None = None, extra_notes: tuple[str, ...] = ()
+dataclass PipeComparisonRow: pipe_id: str, label: str, inner_diameter_mm: float, max_pressure_bar: float, ok: bool, status_text: str, v_max_m_s: float | None, delta_p_tot_display: float | None, unit_dp_pa_m: float | None, regime: str
+def build_demo_presets(repo: CatalogRepository | None=None) -> dict[str, GuiCalculationInput]
+def calculate_from_form(form: GuiCalculationInput, repo: CatalogRepository | None=None) -> GuiCalculationOutput
+def verify_roundtrip_forward_backward(form: GuiCalculationInput, repo: CatalogRepository | None=None) -> tuple[bool, str]
+def compare_material_pipes(form: GuiCalculationInput, material_id: str, repo: CatalogRepository | None=None) -> tuple[PipeComparisonRow, ...]
 
 ### src/coolnet/ui/schematic_canvas_v2.py
 int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.refrigeration_diag, coolnet.project.models, coolnet.ui.canvas_geometry, coolnet.ui.canvas_widget, coolnet.ui.graph_editing, coolnet.ui.session_controller, coolnet.ui.unit_presenter, coolnet.ui.workbench_helpers
@@ -1030,17 +1041,3 @@ def duplicate_zone_node(zone: ProjectZoneSI, node_id: str, *, offset: CanvasPoin
 def build_saturation_table_si(fluid_name: str, *, t_min_k: float=243.15, t_max_k: float=323.15, step_k: float=5.0, reference: SaturationReference=SaturationReference.DEW) -> tuple[SaturationRowSI, ...]
 def evaluate_fluid_point_si(fluid_name: str, p_abs_pa: float, *, t_k: float | None=None, superheat_k: float | None=None, subcooling_k: float | None=None) -> FluidStateCalcResultSI
 def convert_local_loss_metrics_si(inner_diameter_m: float, *, roughness_m: float=1.5e-06, friction_factor: float | None=None, zeta: float | None=None, kv_m3_h: float | None=None, leq_m: float | None=None, leq_over_d: float | None=None) -> ValveLossConversionSI
-
-### src/coolnet/gui_sandbox.py
-int: coolnet.catalog.factory_data, coolnet.catalog.losses, coolnet.catalog.models, coolnet.catalog.repository, coolnet.cli.main, coolnet.core.hydraulics, coolnet.core.pipe_solver, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.units, coolnet.core.validation
-POPULAR_REFRIGERANTS: Final[tuple[str, ...]] = ('R448A', 'R134a', 'R404A', 'R407C', 'R410A', 'R449A', 'R452A', 'R507A', 'R290', 'R600a', 'R717', 'R744', 'R1234yf', 'R1234ze(E)')
-dataclass GuiCalculationInput: medium_kind: str, fluid_name: str = 'R448A', glycol_percent: float = 0.0, glycol_conc_basis: str = 'mass', pipe_id: str = '', p_in: float = 3.5, p_unit: str = 'bar(a)', p_atm_pa: float = STANDARD_ATMOSPHERE_PA, state_mode: str = 'superheat', state_value: float = 8.0, length_m: float = 25.0, elevation_change_m: float = 0.0, flow_mode: str = 'mass', flow_value: float = 160.0, flow_unit: str = 'kg/h', power_delta_t_k: float = 5.0, direction: str = 'forward', fittings: tuple[tuple[str, int], ...] = (), out_p_unit: str = 'bar(a)', out_dp_unit: str = 'kPa'
-dataclass GuiCalculationOutput: ok: bool, status_level: str, headline: str, report_text: str, result: PipeSegmentRunResultSI | None = None, pipe_snapshot: PipeSnapshotSI | None = None, resolved_mass_flow_kg_s: float | None = None, resolved_glycol_mass_fraction: float | None = None, freeze_temp_c: float | None = None, freeze_margin_k: float | None = None, pipe_volume_l: float | None = None, fluid_charge_kg: float | None = None, extra_notes: tuple[str, ...] = ()
-dataclass PipeComparisonRow: pipe_id: str, label: str, inner_diameter_mm: float, max_pressure_bar: float, ok: bool, status_text: str, v_max_m_s: float | None, delta_p_tot_display: float | None, unit_dp_pa_m: float | None, regime: str
-class CoolnetWorkbenchApp
-  def __init__(self, root: tk.Tk) -> None
-def build_demo_presets(repo: CatalogRepository | None=None) -> dict[str, GuiCalculationInput]
-def calculate_from_form(form: GuiCalculationInput, repo: CatalogRepository | None=None) -> GuiCalculationOutput
-def verify_roundtrip_forward_backward(form: GuiCalculationInput, repo: CatalogRepository | None=None) -> tuple[bool, str]
-def compare_material_pipes(form: GuiCalculationInput, material_id: str, repo: CatalogRepository | None=None) -> tuple[PipeComparisonRow, ...]
-def launch_gui() -> None

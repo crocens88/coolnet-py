@@ -214,6 +214,12 @@ class SchematicInspectorPanel(ttk.Frame):
         self._pipe_choice_map: dict[str, str] = {}
         self._current_quick_fix: QuickFixSuggestion | None = None
         self._updating_vars: bool = False
+        self._layout_key: tuple[str, str | None, str | None, bool] | None = None
+        self._readonly_labels: dict[str, ttk.Label] = {}
+        self._header_label: ttk.Label | None = None
+        self._qf_reason_label: tk.Label | None = None
+        self._qf_button: ttk.Button | None = None
+        self._pipe_combo_material_id: str | None = None
 
         self.columnconfigure(0, weight=1)
         self._body = ttk.Frame(self)
@@ -239,7 +245,11 @@ class SchematicInspectorPanel(ttk.Frame):
             self._on_status_message(message)
 
     def _sync_prefs_from_project(self) -> None:
-        proj_prefs = getattr(self._session.project, "display_preferences", None)
+        proj_prefs = getattr(
+            self._session.project,
+            "preferences",
+            getattr(self._session.project, "display_preferences", None),
+        )
         if isinstance(proj_prefs, DisplayPreferencesSI) and proj_prefs != self._last_project_prefs:
             self._prefs = proj_prefs
             self._last_project_prefs = proj_prefs
@@ -266,6 +276,12 @@ class SchematicInspectorPanel(ttk.Frame):
             self._field_widgets.clear()
             self._pipe_choice_map.clear()
             self._current_quick_fix = None
+            self._layout_key = None
+            self._readonly_labels.clear()
+            self._header_label = None
+            self._qf_reason_label = None
+            self._qf_button = None
+            self._pipe_combo_material_id = None
         finally:
             self._updating_vars = False
 
@@ -302,7 +318,13 @@ class SchematicInspectorPanel(ttk.Frame):
         return "multi"
 
     def _add_readonly_row(
-        self, row_idx: int, label_text: str, value_text: str, *, numeric: bool = False
+        self,
+        row_idx: int,
+        label_text: str,
+        value_text: str,
+        *,
+        numeric: bool = False,
+        key: str | None = None,
     ) -> int:
         lbl = ttk.Label(self._body, text=label_text, font=_FONT_LABEL)
         lbl.grid(row=row_idx, column=0, sticky="w", padx=(0, 8), pady=2)
@@ -313,6 +335,8 @@ class SchematicInspectorPanel(ttk.Frame):
             anchor="e" if numeric else "w",
         )
         val_lbl.grid(row=row_idx, column=1, columnspan=2, sticky="ew", pady=2)
+        if key is not None:
+            self._readonly_labels[key] = val_lbl
         return row_idx + 1
 
     def _add_buffer_row(
@@ -463,31 +487,158 @@ class SchematicInspectorPanel(ttk.Frame):
             finally:
                 self._updating_vars = False
 
+    def _set_readonly_text(self, key: str, value_text: str) -> None:
+        lbl = self._readonly_labels.get(key)
+        if lbl is not None and str(lbl.cget("text")) != value_text:
+            lbl.configure(text=value_text)
+
+    def _update_buffer_in_place(
+        self, field_name: str, value_si: float | None, kind: DisplayQuantityKind
+    ) -> None:
+        if value_si is None:
+            seed = create_inspector_field(field_name, 0.0, kind, self._prefs)
+            buf = InspectorFieldBuffer(
+                field_name=field_name,
+                kind=kind,
+                original_si=0.0,
+                display_text="",
+                unit_symbol=seed.unit_symbol,
+                is_edited=False,
+            )
+            self._null_fields.add(field_name)
+        else:
+            buf = create_inspector_field(field_name, value_si, kind, self._prefs)
+            self._null_fields.discard(field_name)
+        self._buffers[field_name] = buf
+        self._updating_vars = True
+        try:
+            var = self._string_vars.get(field_name)
+            if var is not None and var.get() != buf.display_text:
+                var.set(buf.display_text)
+        finally:
+            self._updating_vars = False
+        unit_lbl = self._unit_labels.get(field_name)
+        if unit_lbl is not None and str(unit_lbl.cget("text")) != buf.unit_symbol:
+            unit_lbl.configure(text=buf.unit_symbol)
+
+    def _update_scalar_in_place(self, field_name: str, new_text: str) -> None:
+        self._scalar_texts[field_name] = new_text
+        self._updating_vars = True
+        try:
+            var = self._string_vars.get(field_name)
+            if var is not None and var.get() != new_text:
+                var.set(new_text)
+        finally:
+            self._updating_vars = False
+
+    def _populate_pipe_choices(self, edge: ProjectEdgeSI) -> tuple[list[str], str]:
+        pipe_specs: tuple[PipeSpecSI, ...] = self._catalog_repo.list_pipes(
+            material_id=edge.pipe.material_id
+        )
+        if not pipe_specs:
+            pipe_specs = self._catalog_repo.list_pipes()
+        combo_labels: list[str] = []
+        current_display = f"{edge.pipe.label} [{edge.pipe.pipe_id}]"
+        self._pipe_choice_map.clear()
+        self._pipe_choice_map[current_display] = edge.pipe.pipe_id
+        self._pipe_choice_map[edge.pipe.pipe_id] = edge.pipe.pipe_id
+        self._pipe_choice_map[edge.pipe.label] = edge.pipe.pipe_id
+        for spec in pipe_specs:
+            disp = f"{spec.label} [{spec.pipe_id}]"
+            combo_labels.append(disp)
+            self._pipe_choice_map[disp] = spec.pipe_id
+            self._pipe_choice_map[spec.pipe_id] = spec.pipe_id
+            self._pipe_choice_map[spec.label] = spec.pipe_id
+        if current_display not in combo_labels:
+            combo_labels.insert(0, current_display)
+        self._pipe_combo_material_id = edge.pipe.material_id
+        return combo_labels, current_display
+
+    def _edge_results_texts(
+        self,
+        zone: ProjectZoneSI,
+        edge: ProjectEdgeSI,
+        zone_report: object | None,
+        diagnostics: tuple[DiagnosticCenterEntry, ...],
+    ) -> tuple[str, str, str, str, str]:
+        edge_row = self._find_edge_row_view(zone.zone_id, edge.edge_id)
+        vel_str = edge_row.velocity_display if edge_row is not None else "-"
+        dp_seg_str = edge_row.delta_p_tot_display if edge_row is not None else "-"
+        dtsat_str = edge_row.delta_t_sat_display if edge_row is not None else "-"
+        cum_dp_pa = compute_edge_cumulative_dp_pa(edge.edge_id, zone_report)
+        dp_cum_str = format_quantity_display(
+            cum_dp_pa, DisplayQuantityKind.PRESSURE_DROP, self._prefs
+        )
+        edge_diags = [
+            d
+            for d in diagnostics
+            if d.zone_id == zone.zone_id
+            and d.target_kind == DiagnosticTargetKind.EDGE
+            and d.target_id == edge.edge_id
+        ]
+        alarm_text = (
+            "Brak alarmow"
+            if not edge_diags
+            else "\n".join(
+                f"[{_severity_to_ascii_pl(d.severity)}] {d.code}: {d.message}" for d in edge_diags
+            )
+        )
+        return vel_str, dp_seg_str, dp_cum_str, dtsat_str, alarm_text
+
     def refresh(self) -> None:
         self._sync_prefs_from_project()
-        self._clear_body()
-
         zone = _find_active_zone(self._session)
-        self._mode = self._resolve_mode(zone)
+        mode = self._resolve_mode(zone)
         snap = self._session.calc_snapshot()
         zone_report = _find_zone_report(snap.report, zone.zone_id) if zone is not None else None
 
         if zone is None:
+            self._clear_body()
+            self._mode = "zone"
             ttk.Label(self._body, text="Brak aktywnej strefy", font=_FONT_HEADER).grid(
                 row=0, column=0, columnspan=3, sticky="w"
             )
             return
 
-        if self._mode == "zone":
-            self._build_zone_mode(zone, zone_report)
-        elif self._mode == "node":
-            node = zone.get_node(self._session.selection.selected_node_ids[0])
-            self._build_node_mode(node)
-        elif self._mode == "edge":
-            edge = zone.get_edge(self._session.selection.selected_edge_ids[0])
-            self._build_edge_mode(zone, edge, zone_report, snap.diagnostic_entries)
+        target_id: str | None = None
+        quick_fix: QuickFixSuggestion | None = None
+        if mode == "node":
+            target_id = self._session.selection.selected_node_ids[0]
+        elif mode == "edge":
+            target_id = self._session.selection.selected_edge_ids[0]
+            quick_fix = suggest_quick_fix_pipe(
+                zone, target_id, zone_report, self._catalog_repo
+            )
+
+        # FIX: Update ttk widgets in-place when mode and selected target stay unchanged.
+        new_layout_key = (mode, zone.zone_id, target_id, quick_fix is not None)
+        if new_layout_key == self._layout_key:
+            self._mode = mode
+            self._scalar_edited.clear()
+            if mode == "zone":
+                self._update_zone_in_place(zone, zone_report)
+            elif mode == "node" and target_id is not None:
+                self._update_node_in_place(zone.get_node(target_id))
+            elif mode == "edge" and target_id is not None:
+                self._update_edge_in_place(
+                    zone, zone.get_edge(target_id), zone_report, snap.diagnostic_entries, quick_fix
+                )
+            else:
+                self._update_multi_in_place()
         else:
-            self._build_multi_mode()
+            self._clear_body()
+            self._mode = mode
+            self._layout_key = new_layout_key
+            if mode == "zone":
+                self._build_zone_mode(zone, zone_report)
+            elif mode == "node" and target_id is not None:
+                self._build_node_mode(zone.get_node(target_id))
+            elif mode == "edge" and target_id is not None:
+                self._build_edge_mode(
+                    zone, zone.get_edge(target_id), zone_report, snap.diagnostic_entries, quick_fix
+                )
+            else:
+                self._build_multi_mode()
 
         focused = self._session.selection.focused_field
         if focused:
@@ -495,12 +646,17 @@ class SchematicInspectorPanel(ttk.Frame):
 
     def _build_zone_mode(self, zone: ProjectZoneSI, zone_report: object | None) -> None:
         row = 0
-        ttk.Label(self._body, text="Parametry aktywnej strefy", font=_FONT_HEADER).grid(
-            row=row, column=0, columnspan=3, sticky="w", pady=(0, 6)
+        self._header_label = ttk.Label(
+            self._body, text="Parametry aktywnej strefy", font=_FONT_HEADER
         )
+        self._header_label.grid(row=row, column=0, columnspan=3, sticky="w", pady=(0, 6))
         row += 1
-        row = self._add_readonly_row(row, "Strefa:", f"{zone.name} ({zone.zone_id})")
-        row = self._add_readonly_row(row, "Typ strefy:", zone_type_to_ascii_pl(zone.zone_type))
+        row = self._add_readonly_row(
+            row, "Strefa:", f"{zone.name} ({zone.zone_id})", key="zone_name"
+        )
+        row = self._add_readonly_row(
+            row, "Typ strefy:", zone_type_to_ascii_pl(zone.zone_type), key="zone_type"
+        )
         fluid_display = zone.fluid_name if zone.fluid_name else "Czynnik wtorny / brak"
         row = self._add_text_entry_row(row, "fluid_name", "Czynnik:", fluid_display)
         row = self._add_buffer_row(
@@ -520,16 +676,36 @@ class SchematicInspectorPanel(ttk.Frame):
             optional=True,
         )
         crit_summary = _build_critical_path_summary(zone, zone_report, self._prefs)
-        row = self._add_readonly_row(row, "Sciezka kryt.:", crit_summary)
+        row = self._add_readonly_row(row, "Sciezka kryt.:", crit_summary, key="crit_summary")
 
         btn = ttk.Button(self._body, text="Zastosuj", command=self.apply_changes)
         btn.grid(row=row, column=0, columnspan=3, sticky="ew", pady=(8, 0))
 
+    def _update_zone_in_place(self, zone: ProjectZoneSI, zone_report: object | None) -> None:
+        self._set_readonly_text("zone_name", f"{zone.name} ({zone.zone_id})")
+        self._set_readonly_text("zone_type", zone_type_to_ascii_pl(zone.zone_type))
+        fluid_display = zone.fluid_name if zone.fluid_name else "Czynnik wtorny / brak"
+        self._update_scalar_in_place("fluid_name", fluid_display)
+        self._update_buffer_in_place(
+            "root_pressure_pa",
+            zone.calculation.root_pressure_pa,
+            DisplayQuantityKind.PRESSURE_STATE,
+        )
+        self._update_buffer_in_place(
+            "zone_max_delta_t_sat_k",
+            zone.calculation.zone_max_delta_t_sat_k,
+            DisplayQuantityKind.TEMP_DELTA,
+        )
+        self._set_readonly_text(
+            "crit_summary", _build_critical_path_summary(zone, zone_report, self._prefs)
+        )
+
     def _build_node_mode(self, node: ProjectNodeSI) -> None:
         row = 0
-        ttk.Label(self._body, text=f"Wezel: {node.node_id}", font=_FONT_HEADER).grid(
-            row=row, column=0, columnspan=3, sticky="w", pady=(0, 6)
+        self._header_label = ttk.Label(
+            self._body, text=f"Wezel: {node.node_id}", font=_FONT_HEADER
         )
+        self._header_label.grid(row=row, column=0, columnspan=3, sticky="w", pady=(0, 6))
         row += 1
         row = self._add_text_entry_row(row, "label", "Etykieta:", node.label)
         role_labels = [role_to_ascii_pl(r) for r in NodeRole]
@@ -548,29 +724,34 @@ class SchematicInspectorPanel(ttk.Frame):
         btn = ttk.Button(self._body, text="Zastosuj", command=self.apply_changes)
         btn.grid(row=row, column=0, columnspan=3, sticky="ew", pady=(8, 0))
 
+    def _update_node_in_place(self, node: ProjectNodeSI) -> None:
+        self._update_scalar_in_place("label", node.label)
+        self._update_scalar_in_place("role", role_to_ascii_pl(node.role))
+        self._update_buffer_in_place("elevation_m", node.elevation_m, DisplayQuantityKind.LENGTH)
+
     def _build_edge_mode(
         self,
         zone: ProjectZoneSI,
         edge: ProjectEdgeSI,
         zone_report: object | None,
         diagnostics: tuple[DiagnosticCenterEntry, ...],
+        quick_fix: QuickFixSuggestion | None,
     ) -> None:
         row = 0
-        ttk.Label(
+        self._header_label = ttk.Label(
             self._body,
             text=f"Rura: {edge.edge_id} ({edge.source_node_id} -> {edge.target_node_id})",
             font=_FONT_HEADER,
-        ).grid(row=row, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        )
+        self._header_label.grid(row=row, column=0, columnspan=3, sticky="w", pady=(0, 6))
         row += 1
 
-        self._current_quick_fix = suggest_quick_fix_pipe(
-            zone, edge.edge_id, zone_report, self._catalog_repo
-        )
+        self._current_quick_fix = quick_fix
         if self._current_quick_fix is not None:
             banner = tk.Frame(self._body, bg="#FDEDEC", bd=1, relief="solid", padx=6, pady=4)
             banner.grid(row=row, column=0, columnspan=3, sticky="ew", pady=(0, 6))
             banner.columnconfigure(0, weight=1)
-            tk.Label(
+            self._qf_reason_label = tk.Label(
                 banner,
                 text=self._current_quick_fix.reason_ascii_pl,
                 bg="#FDEDEC",
@@ -578,33 +759,17 @@ class SchematicInspectorPanel(ttk.Frame):
                 font=_FONT_LABEL,
                 anchor="w",
                 justify="left",
-            ).grid(row=0, column=0, sticky="ew")
-            ttk.Button(
+            )
+            self._qf_reason_label.grid(row=0, column=0, sticky="ew")
+            self._qf_button = ttk.Button(
                 banner,
                 text=self._current_quick_fix.button_text_ascii_pl,
                 command=self.apply_quick_fix,
-            ).grid(row=1, column=0, sticky="ew", pady=(4, 0))
+            )
+            self._qf_button.grid(row=1, column=0, sticky="ew", pady=(4, 0))
             row += 1
 
-        pipe_specs: tuple[PipeSpecSI, ...] = self._catalog_repo.list_pipes(
-            material_id=edge.pipe.material_id
-        )
-        if not pipe_specs:
-            pipe_specs = self._catalog_repo.list_pipes()
-        combo_labels: list[str] = []
-        current_display = f"{edge.pipe.label} [{edge.pipe.pipe_id}]"
-        self._pipe_choice_map[current_display] = edge.pipe.pipe_id
-        self._pipe_choice_map[edge.pipe.pipe_id] = edge.pipe.pipe_id
-        self._pipe_choice_map[edge.pipe.label] = edge.pipe.pipe_id
-        for spec in pipe_specs:
-            disp = f"{spec.label} [{spec.pipe_id}]"
-            combo_labels.append(disp)
-            self._pipe_choice_map[disp] = spec.pipe_id
-            self._pipe_choice_map[spec.pipe_id] = spec.pipe_id
-            self._pipe_choice_map[spec.label] = spec.pipe_id
-        if current_display not in combo_labels:
-            combo_labels.insert(0, current_display)
-
+        combo_labels, current_display = self._populate_pipe_choices(edge)
         row = self._add_combobox_row(row, "pipe", "Rura katalogowa:", combo_labels, current_display)
         row = self._add_buffer_row(
             row, "length_m", "Dlugosc:", edge.length_m, DisplayQuantityKind.LENGTH
@@ -641,35 +806,67 @@ class SchematicInspectorPanel(ttk.Frame):
         )
         row += 1
 
-        edge_row = self._find_edge_row_view(zone.zone_id, edge.edge_id)
-        vel_str = edge_row.velocity_display if edge_row is not None else "-"
-        dp_seg_str = edge_row.delta_p_tot_display if edge_row is not None else "-"
-        dtsat_str = edge_row.delta_t_sat_display if edge_row is not None else "-"
-        cum_dp_pa = compute_edge_cumulative_dp_pa(edge.edge_id, zone_report)
-        dp_cum_str = format_quantity_display(
-            cum_dp_pa, DisplayQuantityKind.PRESSURE_DROP, self._prefs
+        vel_str, dp_seg_str, dp_cum_str, dtsat_str, alarm_text = self._edge_results_texts(
+            zone, edge, zone_report, diagnostics
+        )
+        row = self._add_readonly_row(row, "Predkosc v:", vel_str, numeric=True, key="vel")
+        row = self._add_readonly_row(row, "dp odcinka:", dp_seg_str, numeric=True, key="dp_seg")
+        row = self._add_readonly_row(row, "dp calkowite:", dp_cum_str, numeric=True, key="dp_cum")
+        row = self._add_readonly_row(row, "dTsat:", dtsat_str, numeric=True, key="dtsat")
+        row = self._add_readonly_row(row, "Alarmy:", alarm_text, key="alarms")
+
+    def _update_edge_in_place(
+        self,
+        zone: ProjectZoneSI,
+        edge: ProjectEdgeSI,
+        zone_report: object | None,
+        diagnostics: tuple[DiagnosticCenterEntry, ...],
+        quick_fix: QuickFixSuggestion | None,
+    ) -> None:
+        header_txt = f"Rura: {edge.edge_id} ({edge.source_node_id} -> {edge.target_node_id})"
+        if self._header_label is not None and str(self._header_label.cget("text")) != header_txt:
+            self._header_label.configure(text=header_txt)
+
+        self._current_quick_fix = quick_fix
+        if quick_fix is not None:
+            if (
+                self._qf_reason_label is not None
+                and str(self._qf_reason_label.cget("text")) != quick_fix.reason_ascii_pl
+            ):
+                self._qf_reason_label.configure(text=quick_fix.reason_ascii_pl)
+            if (
+                self._qf_button is not None
+                and str(self._qf_button.cget("text")) != quick_fix.button_text_ascii_pl
+            ):
+                self._qf_button.configure(text=quick_fix.button_text_ascii_pl)
+
+        current_display = f"{edge.pipe.label} [{edge.pipe.pipe_id}]"
+        if (
+            self._pipe_combo_material_id != edge.pipe.material_id
+            or current_display not in self._pipe_choice_map
+        ):
+            combo_labels, current_display = self._populate_pipe_choices(edge)
+            combo = self._field_widgets.get("pipe")
+            if isinstance(combo, ttk.Combobox):
+                combo.configure(values=combo_labels)
+        self._update_scalar_in_place("pipe", current_display)
+        self._update_buffer_in_place("length_m", edge.length_m, DisplayQuantityKind.LENGTH)
+        self._update_buffer_in_place(
+            "elevation_change_m", edge.elevation_change_m, DisplayQuantityKind.LENGTH
+        )
+        self._update_scalar_in_place("zeta_extra", f"{edge.zeta_extra:.6g}")
+        self._update_buffer_in_place(
+            "ambient_heat_w", edge.ambient_heat_w, DisplayQuantityKind.POWER
         )
 
-        row = self._add_readonly_row(row, "Predkosc v:", vel_str, numeric=True)
-        row = self._add_readonly_row(row, "dp odcinka:", dp_seg_str, numeric=True)
-        row = self._add_readonly_row(row, "dp calkowite:", dp_cum_str, numeric=True)
-        row = self._add_readonly_row(row, "dTsat:", dtsat_str, numeric=True)
-
-        edge_diags = [
-            d
-            for d in diagnostics
-            if d.zone_id == zone.zone_id
-            and d.target_kind == DiagnosticTargetKind.EDGE
-            and d.target_id == edge.edge_id
-        ]
-        alarm_text = (
-            "Brak alarmow"
-            if not edge_diags
-            else "\n".join(
-                f"[{_severity_to_ascii_pl(d.severity)}] {d.code}: {d.message}" for d in edge_diags
-            )
+        vel_str, dp_seg_str, dp_cum_str, dtsat_str, alarm_text = self._edge_results_texts(
+            zone, edge, zone_report, diagnostics
         )
-        row = self._add_readonly_row(row, "Alarmy:", alarm_text)
+        self._set_readonly_text("vel", vel_str)
+        self._set_readonly_text("dp_seg", dp_seg_str)
+        self._set_readonly_text("dp_cum", dp_cum_str)
+        self._set_readonly_text("dtsat", dtsat_str)
+        self._set_readonly_text("alarms", alarm_text)
 
     def _find_edge_row_view(self, zone_id: str, edge_id: str) -> EdgeTableRowView | None:
         view = self._session.build_zone_presentation_view(zone_id)
@@ -683,13 +880,28 @@ class SchematicInspectorPanel(ttk.Frame):
         n_nodes = len(sel.selected_node_ids)
         n_edges = len(sel.selected_edge_ids)
         row = 0
-        ttk.Label(self._body, text="Zaznaczenie wielokrotne", font=_FONT_HEADER).grid(
-            row=row, column=0, columnspan=3, sticky="w", pady=(0, 6)
+        self._header_label = ttk.Label(
+            self._body, text="Zaznaczenie wielokrotne", font=_FONT_HEADER
         )
+        self._header_label.grid(row=row, column=0, columnspan=3, sticky="w", pady=(0, 6))
         row += 1
-        row = self._add_readonly_row(row, "Zaznaczone wezly:", str(n_nodes), numeric=True)
-        row = self._add_readonly_row(row, "Zaznaczone rury:", str(n_edges), numeric=True)
-        self._add_readonly_row(row, "Lacznie elementow:", str(n_nodes + n_edges), numeric=True)
+        row = self._add_readonly_row(
+            row, "Zaznaczone wezly:", str(n_nodes), numeric=True, key="n_nodes"
+        )
+        row = self._add_readonly_row(
+            row, "Zaznaczone rury:", str(n_edges), numeric=True, key="n_edges"
+        )
+        self._add_readonly_row(
+            row, "Lacznie elementow:", str(n_nodes + n_edges), numeric=True, key="n_total"
+        )
+
+    def _update_multi_in_place(self) -> None:
+        sel = self._session.selection
+        n_nodes = len(sel.selected_node_ids)
+        n_edges = len(sel.selected_edge_ids)
+        self._set_readonly_text("n_nodes", str(n_nodes))
+        self._set_readonly_text("n_edges", str(n_edges))
+        self._set_readonly_text("n_total", str(n_nodes + n_edges))
 
     def on_preferences_changed(
         self, old_prefs: DisplayPreferencesSI, new_prefs: DisplayPreferencesSI
@@ -711,12 +923,38 @@ class SchematicInspectorPanel(ttk.Frame):
                 else:
                     refreshed = refresh_inspector_field_units(buf, old_prefs, new_prefs)
                 self._buffers[fname] = refreshed
-                if fname in self._string_vars:
-                    self._string_vars[fname].set(refreshed.display_text)
-                if fname in self._unit_labels:
-                    self._unit_labels[fname].configure(text=refreshed.unit_symbol)
+                var = self._string_vars.get(fname)
+                if var is not None and var.get() != refreshed.display_text:
+                    var.set(refreshed.display_text)
+                unit_lbl = self._unit_labels.get(fname)
+                if unit_lbl is not None and str(unit_lbl.cget("text")) != refreshed.unit_symbol:
+                    unit_lbl.configure(text=refreshed.unit_symbol)
         finally:
             self._updating_vars = False
+        self._last_project_prefs = new_prefs
+        zone = _find_active_zone(self._session)
+        if zone is None:
+            return
+        snap = self._session.calc_snapshot()
+        zone_report = _find_zone_report(snap.report, zone.zone_id)
+        if self._mode == "zone":
+            self._set_readonly_text(
+                "crit_summary", _build_critical_path_summary(zone, zone_report, new_prefs)
+            )
+        elif self._mode == "edge" and len(self._session.selection.selected_edge_ids) == 1:
+            edge_id = self._session.selection.selected_edge_ids[0]
+            try:
+                edge = zone.get_edge(edge_id)
+            except (KeyError, ValueError):
+                return
+            vel_s, dp_s, dp_c, dt_s, al_s = self._edge_results_texts(
+                zone, edge, zone_report, snap.diagnostic_entries
+            )
+            self._set_readonly_text("vel", vel_s)
+            self._set_readonly_text("dp_seg", dp_s)
+            self._set_readonly_text("dp_cum", dp_c)
+            self._set_readonly_text("dtsat", dt_s)
+            self._set_readonly_text("alarms", al_s)
 
     def set_field_text(self, field_name: str, new_text: str) -> None:
         resolved = (
@@ -1014,26 +1252,35 @@ class SchematicBottomTablesPanel(ttk.Frame):
     def _set_tree_selection_silently(self, tree: ttk.Treeview, iids: tuple[str, ...]) -> None:
         valid = tuple(iid for iid in iids if tree.exists(iid))
         self._synced_selection[id(tree)] = valid
-        tree.selection_set(valid)
+        if tuple(tree.selection()) != valid:
+            tree.selection_set(valid)
+
+    @staticmethod
+    def _sync_tree_rows(
+        tree: ttk.Treeview, rows_spec: list[tuple[str, tuple[str, ...], str]]
+    ) -> None:
+        expected_iids = tuple(iid for iid, _, _ in rows_spec)
+        if tuple(tree.get_children("")) == expected_iids:
+            for iid, vals, tag_name in rows_spec:
+                tree.item(iid, values=vals, tags=(tag_name,))
+        else:
+            tree.delete(*tree.get_children(""))
+            for iid, vals, tag_name in rows_spec:
+                tree.insert("", "end", iid=iid, values=vals, tags=(tag_name,))
 
     def refresh(self) -> None:
         zone = _find_active_zone(self._session)
         snap = self._session.calc_snapshot()
         self._diagnostic_entries = snap.diagnostic_entries
 
-        self._nodes_tree.delete(*self._nodes_tree.get_children())
-        self._edges_tree.delete(*self._edges_tree.get_children())
-        self._diagnostics_tree.delete(*self._diagnostics_tree.get_children())
-
+        node_rows_spec: list[tuple[str, tuple[str, ...], str]] = []
+        edge_rows_spec: list[tuple[str, tuple[str, ...], str]] = []
         if zone is not None:
             view = self._session.build_zone_presentation_view(zone.zone_id)
             for nrow in view.node_rows:
-                tag_name = _LEVEL_TAG_MAP[nrow.visual_level][0]
-                self._nodes_tree.insert(
-                    "",
-                    "end",
-                    iid=nrow.node_id,
-                    values=(
+                node_rows_spec.append((
+                    nrow.node_id,
+                    (
                         nrow.node_id,
                         nrow.label,
                         _role_str_to_ascii_pl(nrow.role),
@@ -1043,15 +1290,12 @@ class SchematicBottomTablesPanel(ttk.Frame):
                         nrow.mass_flow_display,
                         visual_level_to_ascii_pl(nrow.visual_level),
                     ),
-                    tags=(tag_name,),
-                )
+                    _LEVEL_TAG_MAP[nrow.visual_level][0],
+                ))
             for erow in view.edge_rows:
-                tag_name = _LEVEL_TAG_MAP[erow.visual_level][0]
-                self._edges_tree.insert(
-                    "",
-                    "end",
-                    iid=erow.edge_id,
-                    values=(
+                edge_rows_spec.append((
+                    erow.edge_id,
+                    (
                         erow.edge_id,
                         erow.source_node_id,
                         erow.target_node_id,
@@ -1064,21 +1308,19 @@ class SchematicBottomTablesPanel(ttk.Frame):
                         erow.delta_t_sat_display,
                         visual_level_to_ascii_pl(erow.visual_level),
                     ),
-                    tags=(tag_name,),
-                )
+                    _LEVEL_TAG_MAP[erow.visual_level][0],
+                ))
 
+        diag_rows_spec: list[tuple[str, tuple[str, ...], str]] = []
         for idx, entry in enumerate(self._diagnostic_entries):
             lvl = (
                 VisualDiagnosticLevel.CRITICAL_ALARM
                 if entry.severity == ValidationSeverity.ERROR
                 else VisualDiagnosticLevel.WARNING
             )
-            tag_name = _LEVEL_TAG_MAP[lvl][0]
-            self._diagnostics_tree.insert(
-                "",
-                "end",
-                iid=f"diag_{idx}",
-                values=(
+            diag_rows_spec.append((
+                f"diag_{idx}",
+                (
                     _severity_to_ascii_pl(entry.severity),
                     entry.zone_name,
                     _target_to_ascii_pl(entry.target_kind, entry.target_id),
@@ -1086,8 +1328,12 @@ class SchematicBottomTablesPanel(ttk.Frame):
                     entry.code,
                     entry.message,
                 ),
-                tags=(tag_name,),
-            )
+                _LEVEL_TAG_MAP[lvl][0],
+            ))
+
+        self._sync_tree_rows(self._nodes_tree, node_rows_spec)
+        self._sync_tree_rows(self._edges_tree, edge_rows_spec)
+        self._sync_tree_rows(self._diagnostics_tree, diag_rows_spec)
 
         sel = self._session.selection
         node_sel = (sel.selected_node_ids[0],) if len(sel.selected_node_ids) == 1 else ()
