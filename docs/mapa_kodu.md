@@ -6,13 +6,11 @@
 
 - pyproject.toml
 - .gitignore
-- docs/dziennik_operacyjny_i_status_projektu.md
 - docs/llm_metrics.md
 - docs/mapa_kodu.md
-- docs/mapa_zrealizowanego_kodu_pami_techniczna.md
-- docs/ramowy_plan_projektu_coolnet_py.md
+- docs/plan_ramowy.md
 - docs/status.md
-- docs/zeszyt_*.md: 8 plikow
+- docs/zeszyt_*.md: 9 plikow
 - scripts/check.ps1
 - scripts/llm_log.ps1
 - tools/sync_map.py
