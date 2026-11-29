@@ -17,6 +17,7 @@
 - `docs/zeszyt_04_hydraulika_odcinka.md`
 - `docs/zeszyt_05_kryteria_chlodnicze_i_dwufaza.md`
 - `docs/zeszyt_06_topologia_i_solver_sieci.md`
+- `docs/zeszyt_07_projekt_i_trwalosc.md`
 - `scripts/check.ps1`
 - `tools/sync_map.py`
 - `src/coolnet/__init__.py`
