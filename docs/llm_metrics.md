@@ -16,11 +16,15 @@
 | 2026-11-29 18:00 | BUG-M5-01_schematic_canvas_v2_qa | Tester | Sredni | default | 1 | 392 | 4209 | - | OK | tests\test_ui_schematic_canvas_v2.py | Dobor kandydata Quick-Fix ze sprawdzeniem SOLVED, WARNING i suggest_quick_fix_pipe |
 | 2026-11-29 18:14 | compact_sync_map | Tester | NEON | default | 1 | 1585 | 31810 | - | OK | tools\sync_map.py; tests\test_sync_map.py; docs\mapa_kodu.md | Kompaktowy format AST mapa_kodu.md: lines=2137->925 (-56.7%), chars=116217->93426 (-19.6%) |
 | 2026-11-29 18:44 | FEAT-M5-04_krok_5_8a_qa | Tester | Sredni | default | 1 | 7873 | 77301 | - | OK | src/coolnet/project/models.py; src/coolnet/project/persistence.py; src/coolnet/ui/calc_coordinator.py; src/coolnet/ui/workbench_helpers.py; src/coolnet/ui/schematic_canvas_v2.py; tests/test_project_persistence.py; tests/test_ui_calc_coordinator.py; tests/test_ui_workbench_helpers.py; tests/test_ui_schematic_canvas_v2.py | Persisted symbol_kind and label_offset in v1 JSON, physics signature isolation, Canvas v2 Undo/Redo |
+| 2026-11-29 18:53 | FEAT-M5-05_krok_5_8b | Tester | Sredni | default | 1 | 3206 | 30609 | - | FAIL | src\coolnet\ui\main_window.py; src\coolnet\ui\__init__.py; src\coolnet\cli\main.py; tests\test_ui_main_window.py; tests\test_cli.py; tests\test_m5_acceptance.py | Integracja GUI v2 w main_window, PEP 562 ui/__init__, CLI gui i testy akceptacyjne M5 |
+| 2026-11-29 18:55 | FEAT-M5-05_krok_5_8b | Tester | Sredni | default | 2 | 1605 | 14196 | - | FAIL | src\coolnet\ui\main_window.py; src\coolnet\ui\__init__.py; tests\test_m5_acceptance.py | Poprawka static __all__ PEP 562, seed quick_pipe ze strefy i E501/dobor rury w test_m5_acceptance |
+| 2026-11-29 18:58 | FEAT-M5-05_krok_5_8b | Tester | Sredni | default | 2 | 3249 | 30878 | - | FAIL | src\coolnet\ui\main_window.py; src\coolnet\ui\__init__.py; src\coolnet\cli\main.py; tests\test_ui_main_window.py; tests\test_cli.py; tests\test_m5_acceptance.py | Weryfikacja bramki koncowej M5 po poprawkach |
+| 2026-11-29 19:02 | FEAT-M5-05_krok_5_8b | Tester | Sredni | default | 3 | 327 | 2822 | - | OK | tests\test_m5_acceptance.py | Dobor rozwiazywalnej rury wywolujacej Quick-Fix zamiast AcousticChokingError na 1/4 cala |
 
 ## Podsumowanie wedlug modelu
 
 | Model | Sesje | Poprawki | Linie_kodu | Suma_tok_est | Srednio_tok | Sr_myslenie_s |
 |---|---:|---:|---:|---:|---:|---:|
-| Sredni | 5 | 5 | 12756 | 128658 | 25732 | - |
+| Sredni | 9 | 13 | 21143 | 207163 | 23018 | - |
 | Carbon | 6 | 15 | 11301 | 117115 | 19519 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |

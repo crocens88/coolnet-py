@@ -174,6 +174,24 @@ def build_cli_parser() -> argparse.ArgumentParser:
     p_calc.add_argument("--out-dp-unit", type=str, default="kPa", help="Jednostka spadku dp wyj.")
     p_calc.add_argument("--out-t-unit", type=str, default="°C", help="Jednostka temperatury wyj.")
     p_calc.add_argument("--out-flow-unit", type=str, default="kg/h", help="Jednostka przepływu.")
+
+    p_gui = sub.add_parser("gui", help="Uruchom graficzny interfejs CoolNet-Py.")
+    p_gui.add_argument(
+        "--project",
+        dest="gui_project",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help="Sciezka projektu .coolnet.json do otwarcia w GUI.",
+    )
+    p_gui.add_argument(
+        "--template",
+        dest="gui_template",
+        type=str,
+        default=None,
+        metavar="ID",
+        help="ID szablonu fabrycznego do zaladowania na starcie GUI.",
+    )
     return parser
 
 
@@ -771,6 +789,15 @@ def run_cli(
         if has_eval_proj:
             assert args.project is not None
             return _cmd_project(args.project, use_json=bool(args.json), out=out)
+
+        if args.command == "gui":
+            from coolnet.ui.main_window import launch_main_window
+
+            launch_main_window(
+                project_path=args.gui_project,
+                template_id=args.gui_template,
+            )
+            return EXIT_OK
 
         repo = CatalogRepository()
         if args.command == "pipes":

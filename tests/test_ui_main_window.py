@@ -1,5 +1,3 @@
-"""Integration and Hypothesis property tests for CoolNetMainWindow."""
-
 from __future__ import annotations
 
 import inspect
@@ -26,13 +24,14 @@ from coolnet.project.models import (
 from coolnet.project.templates import ProjectTemplateId, create_project_from_template_si
 from coolnet.ui.calc_coordinator import DiagnosticTargetKind
 from coolnet.ui.graph_editing import compare_edge_bends_to_elbows
-from coolnet.ui.main_window import CoolNetMainWindow
+from coolnet.ui.main_window import CoolNetMainWindow, MainWindowError
+from coolnet.ui.module_panels import WORKBENCH_MODULE_KEYS
+from coolnet.ui.schematic_canvas_v2 import SchematicCanvasV2
 from coolnet.ui.session_controller import ProjectSessionController, RecoveryChoice
 
 
 @pytest.fixture
 def tk_root() -> Iterator[tk.Tk]:
-    """Provide a hidden Tk root and destroy it cleanly after each test."""
     try:
         root = tk.Tk()
         root.withdraw()
@@ -54,10 +53,30 @@ def _default_zone_evaluator():
     ].default
 
 
+def test_workbench_switcher_and_v2_properties(tk_root: tk.Tk) -> None:
+    window = CoolNetMainWindow(tk_root, enable_background_timers=False)
+    try:
+        assert isinstance(window.canvas_widget, SchematicCanvasV2)
+        assert window.active_module_key == "network"
+        assert "p_atm=" in window.units_summary_text
+
+        for key in WORKBENCH_MODULE_KEYS:
+            window.switch_module(key)
+            assert window.active_module_key == key
+
+        with pytest.raises(MainWindowError):
+            window.switch_module("nonexistent_module")
+
+        dlg = window.open_units_preferences_dialog()
+        assert dlg.winfo_exists()
+        dlg.destroy()
+    finally:
+        window.destroy()
+
+
 def test_inspector_no_rounding_drift_and_no_recalc_on_unit_switches(
     tk_root: tk.Tk,
 ) -> None:
-    """Property test: unit switching neither drifts unedited SI values nor reruns solver."""
     base_eval = _default_zone_evaluator()
     eval_counter = {"calls": 0}
 
@@ -149,6 +168,7 @@ def test_inspector_no_rounding_drift_and_no_recalc_on_unit_switches(
             window.set_display_preferences(new_prefs)
             buf = window.inspector_buffers["length_m"]
             assert buf.is_edited is False
+            assert p_unit in window.units_summary_text
 
         session.wait_for_calculations(timeout=2.0)
         assert eval_counter["calls"] == calls_before
@@ -169,7 +189,6 @@ def test_inspector_no_rounding_drift_and_no_recalc_on_unit_switches(
 
 
 def test_templates_and_zone_switching_populate_tables(tk_root: tk.Tk) -> None:
-    """Default DX_SUCTION_BRANCHED and multi-zone DX_THREE_ZONE_SYSTEM populate trees."""
     window = CoolNetMainWindow(tk_root, enable_background_timers=False)
     try:
         window.session.wait_for_calculations(timeout=5.0)
@@ -195,7 +214,6 @@ def test_templates_and_zone_switching_populate_tables(tk_root: tk.Tk) -> None:
 
 
 def test_inspector_localized_edit_undo_and_invalid_text(tk_root: tk.Tk) -> None:
-    """Manual comma-decimal edit updates SI model and supports Undo; invalid text fails."""
     window = CoolNetMainWindow(tk_root, enable_background_timers=False)
     try:
         window.session.wait_for_calculations(timeout=5.0)
@@ -231,7 +249,6 @@ def test_inspector_localized_edit_undo_and_invalid_text(tk_root: tk.Tk) -> None:
 
 
 def test_sync_selected_edge_elbows_to_bends_single_undo(tk_root: tk.Tk) -> None:
-    """Explicit 90-degree elbow sync updates fittings and records exactly 1 Undo step."""
     seed_proj = create_project_from_template_si(
         ProjectTemplateId.DX_SUCTION_BRANCHED
     )
@@ -338,7 +355,6 @@ def test_sync_selected_edge_elbows_to_bends_single_undo(tk_root: tk.Tk) -> None:
 def test_diagnostic_center_navigation_switches_zone_and_centers(
     tk_root: tk.Tk,
 ) -> None:
-    """Clicking/invoking diagnostic index 0 switches active zone, selects, and centers."""
     window = CoolNetMainWindow(tk_root, enable_background_timers=False)
     try:
         proj = window.load_template(ProjectTemplateId.DX_THREE_ZONE_SYSTEM)
@@ -369,9 +385,11 @@ def test_diagnostic_center_navigation_switches_zone_and_centers(
         assert window.diagnostic_entries[0].zone_id == first_zone.zone_id
 
         window.select_zone(second_zone.zone_id)
+        window.switch_module("bom")
         assert window.session.active_zone_id == second_zone.zone_id
 
         target = window.navigate_to_diagnostic_index(0)
+        assert window.active_module_key == "network"
         assert window.session.active_zone_id == target.zone_id == first_zone.zone_id
         assert window.session.selection == target.selection
         if target.target_kind == DiagnosticTargetKind.NODE and target.target_id:
@@ -384,7 +402,6 @@ def test_autosave_recovery_and_unsaved_close_guards(
     tk_root: tk.Tk,
     tmp_path: Path,
 ) -> None:
-    """open_project_path handles restore/discard recovery; request_close guards dirty."""
     proj_file = tmp_path / "network.coolnet.json"
 
     def _prepare_saved_and_newer_autosave() -> Path:
@@ -478,7 +495,6 @@ def test_autosave_recovery_and_unsaved_close_guards(
 
 
 def test_quick_calculator_tab_delegates_to_sandbox(tk_root: tk.Tk) -> None:
-    """Quick segment calculator returns ok=True and populates non-empty report text."""
     window = CoolNetMainWindow(tk_root, enable_background_timers=False)
     try:
         output = window.run_quick_calculator()

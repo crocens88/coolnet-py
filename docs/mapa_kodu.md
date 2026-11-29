@@ -48,6 +48,7 @@
 - src/coolnet/project/persistence.py
 - src/coolnet/project/runner.py
 - src/coolnet/project/templates.py
+- src/coolnet/ui/__init__.py
 - src/coolnet/ui/bom_opex.py
 - src/coolnet/ui/calc_coordinator.py
 - src/coolnet/ui/canvas_geometry.py
@@ -60,7 +61,7 @@
 - src/coolnet/ui/session_controller.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 43 plikow
+- tests/: 44 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -431,7 +432,7 @@ int: coolnet.cli.main
 int: coolnet.cli.main
 
 ### src/coolnet/cli/main.py
-int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.hydraulics, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.units, coolnet.core.validation, coolnet.project.models, coolnet.project.persistence, coolnet.project.runner, coolnet.project.templates
+int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.hydraulics, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.units, coolnet.core.validation, coolnet.project.models, coolnet.project.persistence, coolnet.project.runner, coolnet.project.templates, coolnet.ui.main_window
 EXIT_OK: Final[int] = 0
 EXIT_DOMAIN_ERROR: Final[int] = 2
 def parse_fitting_token(token: str) -> tuple[str, int]
@@ -537,6 +538,9 @@ dataclass ProjectTemplateInfo: template_id: ProjectTemplateId, title: str, descr
 def list_factory_templates() -> tuple[ProjectTemplateInfo, ...]
 def create_project_from_template_si(template_id: ProjectTemplateId | str, *, name: str | None=None, author: str='', description: str | None=None, project_id: str | None=None, now_utc: str | None=None, repo: CatalogRepository | None=None) -> CoolNetProjectSI
 def export_project_as_template_si(project: CoolNetProjectSI, *, name: str | None=None, author: str='', description: str | None=None, project_id: str | None=None, now_utc: str | None=None) -> CoolNetProjectSI
+
+### src/coolnet/ui/__init__.py
+int: coolnet.ui.bom_opex, coolnet.ui.calc_coordinator, coolnet.ui.main_window, coolnet.ui.module_panels, coolnet.ui.session_controller, coolnet.ui.unit_presenter
 
 ### src/coolnet/ui/bom_opex.py
 int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.project.models, coolnet.project.runner
@@ -691,7 +695,7 @@ def sync_edge_elbows_to_bends(zone: ProjectZoneSI, edge_id: str, elbow_snapshot:
 def auto_layout_zone_tree(zone: ProjectZoneSI, *, layer_spacing: float=DEFAULT_LAYOUT_LAYER_SPACING, branch_spacing: float=DEFAULT_LAYOUT_BRANCH_SPACING, grid_step: float=DEFAULT_GRID_STEP, origin: CanvasPoint2D=_DEFAULT_LAYOUT_ORIGIN, only_missing_positions: bool=False) -> ProjectZoneSI
 
 ### src/coolnet/ui/main_window.py
-int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_topology, coolnet.core.units, coolnet.core.validation, coolnet.gui_sandbox, coolnet.project.models, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.canvas_widget, coolnet.ui.graph_editing, coolnet.ui.session_controller, coolnet.ui.unit_presenter
+int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.validation, coolnet.gui_sandbox, coolnet.project.models, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.graph_editing, coolnet.ui.module_panels, coolnet.ui.schematic_canvas_v2, coolnet.ui.schematic_panels_v2, coolnet.ui.session_controller, coolnet.ui.unit_presenter
 DEFAULT_WINDOW_TITLE: Final[str] = 'CoolNet-Py'
 DEFAULT_WINDOW_GEOMETRY: Final[str] = '1280x800'
 SNAPSHOT_POLL_INTERVAL_MS: Final[int] = 50
@@ -707,8 +711,17 @@ class CoolNetMainWindow(ttk.Frame)
   def __init__(self, master: tk.Misc, *, session: ProjectSessionController | None=None, catalog_repo: CatalogRepository | None=None, autosave_interval_ms: int=DEFAULT_AUTOSAVE_TIMER_MS, enable_background_timers: bool=True) -> None
   @property def session(self) -> ProjectSessionController
   @property def catalog_repo(self) -> CatalogRepository
-  @property def canvas_widget(self) -> SchematicCanvasWidget
-  @property def main_notebook(self) -> ttk.Notebook
+  @property def canvas_widget(self) -> SchematicCanvasV2
+  @property def active_module_key(self) -> str
+  @property def units_summary_text(self) -> str
+  @property def start_panel(self) -> StartModulePanel
+  @property def inspector_panel(self) -> SchematicInspectorPanel
+  @property def bottom_tables_panel(self) -> SchematicBottomTablesPanel
+  @property def quick_pipe_panel(self) -> QuickPipeModulePanel
+  @property def fluid_panel(self) -> FluidModulePanel
+  @property def fittings_panel(self) -> FittingsModulePanel
+  @property def bom_panel(self) -> BomCostModulePanel
+  @property def opex_panel(self) -> OpexModulePanel
   @property def bottom_notebook(self) -> ttk.Notebook
   @property def nodes_tree(self) -> ttk.Treeview
   @property def edges_tree(self) -> ttk.Treeview
@@ -719,6 +732,8 @@ class CoolNetMainWindow(ttk.Frame)
   def notify_snapshot(self, snapshot: CoordinatorSnapshot) -> None
   def process_pending_snapshots(self) -> bool
   def destroy(self) -> None
+  def switch_module(self, module_key: str) -> None
+  def open_units_preferences_dialog(self) -> tk.Toplevel
   def refresh_all_views(self) -> None
   def select_zone(self, zone_id: str) -> None
   def set_display_preferences(self, new_prefs: DisplayPreferencesSI) -> None

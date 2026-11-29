@@ -281,3 +281,33 @@ def test_project_report_display_with_not_ready_zone() -> None:
     assert "missing_nodes" in text
     save_path_check = disp["zones"][0]["critical_path"]
     assert save_path_check is not None
+
+
+def test_cli_gui_subcommand_parses_and_delegates(monkeypatch: pytest.MonkeyPatch) -> None:
+    import coolnet.ui.main_window as mw
+
+    calls: list[tuple[str | None, str | None]] = []
+
+    def fake_launch(*, project_path=None, template_id=None) -> None:
+        calls.append((project_path, template_id))
+
+    monkeypatch.setattr(mw, "launch_main_window", fake_launch)
+
+    out = io.StringIO()
+    err = io.StringIO()
+    code = run_cli(
+        ["gui", "--template", "dx_suction_branched"],
+        stdout=out,
+        stderr=err,
+    )
+    assert code == EXIT_OK
+    assert err.getvalue() == ""
+    assert calls == [(None, "dx_suction_branched")]
+
+    code2 = run_cli(
+        ["gui", "--project", "demo.coolnet.json"],
+        stdout=out,
+        stderr=err,
+    )
+    assert code2 == EXIT_OK
+    assert calls[-1] == ("demo.coolnet.json", None)
