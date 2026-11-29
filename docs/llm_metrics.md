@@ -41,11 +41,13 @@
 | 2026-11-29 22:57 | qa_xdist_and_top5_perf | Tester | Sredni | default | 2 | 3838 | 36365 | - | OK | pyproject.toml; scripts\check.ps1; src\coolnet\core\thermo.py; src\coolnet\project\element_params.py; tests\test_network_sizing.py; src\coolnet\ui\canvas_geometry.py | pytest-xdist config + thermo/compressor/sizing optimizations + canvas_geometry epsilon fix |
 | 2026-11-29 23:47 | A2.2_engineering_cards | Programista | Sredni | default | 0 | 1697 | 17562 | - | FAIL | src\coolnet\ui\engineering_cards.py; tests\test_engineering_cards.py | 1. strzal |
 | 2026-11-29 23:49 | A2.2_engineering_cards | Programista | Sredni | default | 1 | 1710 | 17652 | - | OK | src\coolnet\ui\engineering_cards.py; tests\test_engineering_cards.py | Poprawka E501 i czystego ASCII dla symbolu stopnia |
+| 2026-11-30 00:02 | INTEG-A2-02a | Tester | Sredni | default | 1 | 1645 | 17534 | - | FAIL | src\coolnet\ui\schematic_panels_v2.py; tests\test_inspector_engineering_v2.py | Embed EngineeringCardsSection in SchematicInspectorPanel and add integration tests |
+| 2026-11-30 00:03 | INTEG-A2-02a | Tester | Sredni | default | 2 | 1664 | 17644 | - | OK | src\coolnet\ui\schematic_panels_v2.py; tests\test_inspector_engineering_v2.py | Fix line length and test assertions in test_inspector_engineering_v2.py |
 
 ## Podsumowanie wedlug modelu
 
 | Model | Sesje | Poprawki | Linie_kodu | Suma_tok_est | Srednio_tok | Sr_myslenie_s |
 |---|---:|---:|---:|---:|---:|---:|
-| Sredni | 27 | 31 | 82512 | 826932 | 30627 | - |
+| Sredni | 29 | 34 | 85821 | 862110 | 29728 | - |
 | Carbon | 9 | 18 | 16390 | 161698 | 17966 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |

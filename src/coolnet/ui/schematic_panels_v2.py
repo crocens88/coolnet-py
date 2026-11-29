@@ -28,6 +28,10 @@ from coolnet.ui.calc_coordinator import (
     DiagnosticCenterEntry,
     DiagnosticTargetKind,
 )
+from coolnet.ui.engineering_cards import (
+    EngineeringCardsError,
+    EngineeringCardsSection,
+)
 from coolnet.ui.session_controller import (
     DiagnosticNavigationTarget,
     ProjectSessionController,
@@ -226,7 +230,15 @@ class SchematicInspectorPanel(ttk.Frame):
         self._body.grid(row=0, column=0, sticky="nsew")
         self._body.columnconfigure(1, weight=1)
 
+        # FIX: Keep EngineeringCardsSection outside _body so in-place state survives rebuilds.
+        self._engineering_cards = EngineeringCardsSection(self)
+        self._engineering_cards.grid(row=1, column=0, sticky="nsew", pady=(8, 0))
+
         self.refresh()
+
+    @property
+    def engineering_cards(self) -> EngineeringCardsSection:
+        return self._engineering_cards
 
     @property
     def inspector_mode(self) -> str:
@@ -286,6 +298,10 @@ class SchematicInspectorPanel(ttk.Frame):
             self._updating_vars = False
 
     def destroy(self) -> None:
+        try:
+            self._engineering_cards.destroy()
+        except tk.TclError:
+            pass
         try:
             self._clear_body()
         except tk.TclError:
@@ -640,6 +656,13 @@ class SchematicInspectorPanel(ttk.Frame):
             else:
                 self._build_multi_mode()
 
+        if mode == "zone":
+            self._engineering_cards.bind_zone(zone.engineering, self._prefs)
+        elif mode == "node" and target_id is not None:
+            self._engineering_cards.bind_node(zone.get_node(target_id).engineering, self._prefs)
+        elif mode == "edge" and target_id is not None:
+            self._engineering_cards.bind_edge(zone.get_edge(target_id).engineering, self._prefs)
+
         focused = self._session.selection.focused_field
         if focused:
             self.focus_field(focused)
@@ -907,6 +930,7 @@ class SchematicInspectorPanel(ttk.Frame):
         self, old_prefs: DisplayPreferencesSI, new_prefs: DisplayPreferencesSI
     ) -> None:
         self._prefs = new_prefs
+        self._engineering_cards.on_preferences_changed(old_prefs, new_prefs)
         self._updating_vars = True
         try:
             for fname, buf in list(self._buffers.items()):
@@ -957,6 +981,9 @@ class SchematicInspectorPanel(ttk.Frame):
             self._set_readonly_text("alarms", al_s)
 
     def set_field_text(self, field_name: str, new_text: str) -> None:
+        if field_name in self._engineering_cards.field_widgets:
+            self._engineering_cards.set_field_value(field_name, new_text)
+            return
         resolved = (
             "pipe" if field_name == "pipe_id" and "pipe" in self._scalar_texts else field_name
         )
@@ -990,9 +1017,17 @@ class SchematicInspectorPanel(ttk.Frame):
                     root_pressure_pa=root_p,
                     zone_max_delta_t_sat_k=max_dt,
                 )
+                new_zone_eng = self._engineering_cards.build_zone_params(
+                    zone.engineering, self._prefs
+                )
                 self._session.apply_zone_edit(
                     zone.zone_id,
-                    lambda z: replace(z, fluid_name=new_fluid, calculation=new_calc),
+                    lambda z: replace(
+                        z,
+                        fluid_name=new_fluid,
+                        calculation=new_calc,
+                        engineering=new_zone_eng,
+                    ),
                     f"Edycja parametrow strefy {zone.zone_id}",
                     immediate_calc=True,
                 )
@@ -1013,7 +1048,16 @@ class SchematicInspectorPanel(ttk.Frame):
                         new_role = _ROLE_BY_ASCII_PL[raw_role]
                     else:
                         new_role = NodeRole(raw_role.lower())
-                updated_node = replace(node, label=new_label, role=new_role, elevation_m=elev)
+                new_node_eng = self._engineering_cards.build_node_params(
+                    node.engineering, self._prefs
+                )
+                updated_node = replace(
+                    node,
+                    label=new_label,
+                    role=new_role,
+                    elevation_m=elev,
+                    engineering=new_node_eng,
+                )
                 self._session.apply_zone_edit(
                     zone.zone_id,
                     lambda z: upsert_zone_node(z, updated_node),
@@ -1045,6 +1089,9 @@ class SchematicInspectorPanel(ttk.Frame):
                     if target_pipe_id != edge.pipe.pipe_id:
                         new_pipe = self._catalog_repo.snapshot_pipe(target_pipe_id)
 
+                new_edge_eng = self._engineering_cards.build_edge_params(
+                    edge.engineering, self._prefs
+                )
                 updated_edge = replace(
                     edge,
                     pipe=new_pipe,
@@ -1052,6 +1099,7 @@ class SchematicInspectorPanel(ttk.Frame):
                     elevation_change_m=elev_ch,
                     zeta_extra=zeta_val,
                     ambient_heat_w=heat_si,
+                    engineering=new_edge_eng,
                 )
                 self._session.apply_zone_edit(
                     zone.zone_id,
@@ -1061,6 +1109,9 @@ class SchematicInspectorPanel(ttk.Frame):
                 )
             else:
                 return False
+        except EngineeringCardsError as exc:
+            self._emit_status(f"Blad kart inzynierskich: {exc}")
+            return False
         except (KeyError, ValueError) as exc:
             self._emit_status(f"Blad walidacji: {exc}")
             return False
@@ -1089,6 +1140,12 @@ class SchematicInspectorPanel(ttk.Frame):
         return suggestion
 
     def focus_field(self, field_name: str) -> bool:
+        if field_name in self._engineering_cards.field_widgets:
+            widget = self._engineering_cards.field_widgets[field_name]
+            widget.focus_set()
+            if isinstance(widget, ttk.Entry):
+                widget.selection_range(0, tk.END)
+            return True
         resolved = (
             "pipe" if field_name == "pipe_id" and "pipe" in self._field_widgets else field_name
         )

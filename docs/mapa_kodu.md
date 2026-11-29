@@ -65,7 +65,7 @@
 - src/coolnet/ui/underlay_geometry.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 52 plikow
+- tests/: 53 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -969,10 +969,11 @@ class SchematicCanvasV2(ttk.Frame)
   def redraw(self) -> None
 
 ### src/coolnet/ui/schematic_panels_v2.py
-int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_topology, coolnet.core.validation, coolnet.project.models, coolnet.ui.calc_coordinator, coolnet.ui.session_controller, coolnet.ui.unit_presenter, coolnet.ui.workbench_helpers
+int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_topology, coolnet.core.validation, coolnet.project.models, coolnet.ui.calc_coordinator, coolnet.ui.engineering_cards, coolnet.ui.session_controller, coolnet.ui.unit_presenter, coolnet.ui.workbench_helpers
 class SchematicPanelsV2Error(ValueError)
 class SchematicInspectorPanel(ttk.Frame)
   def __init__(self, master: tk.Misc, session: ProjectSessionController, catalog_repo: CatalogRepository, *, on_project_mutated: Callable[[], None] | None=None, on_status_message: Callable[[str], None] | None=None) -> None
+  @property def engineering_cards(self) -> EngineeringCardsSection
   @property def inspector_mode(self) -> str
   @property def inspector_buffers(self) -> dict[str, InspectorFieldBuffer]
   @property def current_quick_fix(self) -> QuickFixSuggestion | None
