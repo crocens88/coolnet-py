@@ -24,6 +24,7 @@
 - src/coolnet/cli/__main__.py
 - src/coolnet/cli/main.py
 - src/coolnet/core/__init__.py
+- src/coolnet/core/compliance.py
 - src/coolnet/core/cycle_balance.py
 - src/coolnet/core/hydraulics.py
 - src/coolnet/core/network_balance.py
@@ -35,6 +36,7 @@
 - src/coolnet/core/pipe_solver.py
 - src/coolnet/core/refrigeration_diag.py
 - src/coolnet/core/secondary_fluids.py
+- src/coolnet/core/thermal_insulation.py
 - src/coolnet/core/thermo.py
 - src/coolnet/core/two_phase.py
 - src/coolnet/core/units.py
@@ -57,11 +59,34 @@
 - src/coolnet/ui/schematic_canvas_v2.py
 - src/coolnet/ui/schematic_panels_v2.py
 - src/coolnet/ui/session_controller.py
+- src/coolnet/ui/underlay_geometry.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 45 plikow
+- tests/: 48 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
+
+### src/coolnet/core/compliance.py
+int: coolnet.catalog.models, coolnet.core.validation
+class ComplianceError(ValueError)
+class SafetyGroup(StrEnum): A1='A1', A2L='A2L', A2='A2', A3='A3', B1='B1', B2L='B2L', B2='B2', B3='B3'
+class PedFluidGroup(StrEnum): GROUP_1='group_1', GROUP_2='group_2'
+class PedPhaseState(StrEnum): GAS_OR_VAPOR_HIGH_VP='gas', LIQUID_LOW_VP='liquid'
+class PedCategory(StrEnum): OUT_OF_SCOPE='out_of_scope', SEP_ART_4_3='sep_art_4_3', CAT_I='cat_I', CAT_II='cat_II', CAT_III='cat_III'
+class FGasRegulationGroup(StrEnum): ANNEX_I_HFC='annex_I_hfc', ANNEX_II_HFO='annex_II_hfo', NATURAL_OR_EXEMPT='natural_or_exempt'
+class AccessCategory(StrEnum): GENERAL_A='a', SUPERVISED_B='b', AUTHORIZED_C='c'
+class LocationClass(StrEnum): CLASS_I='I', CLASS_II='II', CLASS_III='III', CLASS_IV='IV'
+dataclass FluidComplianceSpec: canonical_token: str, display_name: str, safety_group: SafetyGroup, ped_fluid_group: PedFluidGroup, ped_phase_state: PedPhaseState, fgas_group: FGasRegulationGroup, gwp_100: float, practical_limit_kg_m3: float | None, lfl_kg_m3: float | None = None
+dataclass En378ChargeCheckResult: total_charge_kg: float, room_volume_m3: float, access_category: AccessCategory, location_class: LocationClass, safety_group: SafetyGroup, max_allowed_charge_kg: float | None, utilization_ratio: float | None, is_compliant: bool, note_ascii_pl: str
+dataclass FGasCheckResult: fgas_group: FGasRegulationGroup, total_charge_kg: float, gwp_100: float, co2e_tonnes: float, is_hermetic: bool, has_leak_detection: bool, requires_cro_registry: bool, leak_detection_mandatory: bool, leak_check_interval_months: int | None, note_ascii_pl: str
+dataclass PedPipeCheckItem: item_id: str, pipe_label: str, dn_mm: float, ps_bar: float, ps_times_dn: float, ped_fluid_group: PedFluidGroup, ped_phase_state: PedPhaseState, category: PedCategory
+dataclass SystemComplianceReport: fluid_spec: FluidComplianceSpec, en378: En378ChargeCheckResult, fgas: FGasCheckResult, ped_items: tuple[PedPipeCheckItem, ...], highest_ped_category: PedCategory, issues: tuple[ValidationIssue, ...] = ()
+def get_fluid_compliance_spec(fluid_name: str) -> FluidComplianceSpec
+def estimate_nominal_dn_mm(pipe: PipeSnapshotSI) -> float
+def classify_ped_piping(*, ps_pa: float, dn_mm: float, ped_fluid_group: PedFluidGroup, ped_phase_state: PedPhaseState=PedPhaseState.GAS_OR_VAPOR_HIGH_VP) -> PedCategory
+def evaluate_en378_charge_limit(*, fluid_spec: FluidComplianceSpec, total_charge_kg: float, room_volume_m3: float, access_category: AccessCategory=AccessCategory.GENERAL_A, location_class: LocationClass=LocationClass.CLASS_II, has_additional_safety_measures: bool=False) -> En378ChargeCheckResult
+def evaluate_fgas_compliance(*, fluid_spec: FluidComplianceSpec, total_charge_kg: float, is_hermetic: bool=False, has_leak_detection: bool=False) -> FGasCheckResult
+def evaluate_system_compliance(*, fluid_name: str, piping_charge_kg: float, equipment_extra_charge_kg: float=0.0, room_volume_m3: float=100.0, access_category: AccessCategory=AccessCategory.GENERAL_A, location_class: LocationClass=LocationClass.CLASS_II, is_hermetic: bool=False, has_leak_detection: bool=False, has_additional_safety_measures: bool=False, pipes: Sequence[tuple[str, PipeSnapshotSI, float | None]]=()) -> SystemComplianceReport
 
 ### src/coolnet/core/cycle_balance.py
 int: coolnet.core.thermo, coolnet.core.validation
@@ -256,6 +281,25 @@ def glycol_volume_to_mass_fraction(carrier: SecondaryFluidType | str, volume_fra
 def clear_secondary_fluid_cache() -> None
 def secondary_fluid_state_si(carrier: SecondaryFluidType | str, p_abs_pa: float, t_k: float, mass_fraction: float=0.0) -> SecondaryFluidStateSI
 def mass_flow_from_heat_power_si(heat_power_w: float, cp_j_kg_k: float, temp_delta_k: float) -> float
+
+### src/coolnet/core/thermal_insulation.py
+int: coolnet.core.validation
+STANDARD_INSULATION_THICKNESSES_M: Final[tuple[float, ...]] = (0.009, 0.013, 0.019, 0.025, 0.032, 0.04, 0.05)
+DEFAULT_ELASTOMERIC_LAMBDA_W_M_K: Final[float] = 0.036
+DEFAULT_DEW_MARGIN_K: Final[float] = 0.5
+AMBIENT_TEMP_MIN_K: Final[float] = 228.15
+AMBIENT_TEMP_MAX_K: Final[float] = 333.15
+MAGNUS_A: Final[float] = 17.625
+MAGNUS_B_C: Final[float] = 243.04
+class ThermalInsulationError(ValueError)
+dataclass InsulationMaterialPresetSI: preset_id: str, name_ascii_pl: str, thermal_conductivity_w_m_k: float, min_temp_k: float, max_temp_k: float
+dataclass PipeInsulationInputSI: outer_diameter_m: float, length_m: float, fluid_temp_k: float, ambient_temp_k: float = 298.15, relative_humidity: float = 0.6, thickness_m: float = 0.0, conductivity_w_m_k: float = DEFAULT_ELASTOMERIC_LAMBDA_W_M_K, air_velocity_m_s: float = 0.0, h_ext_override_w_m2_k: float | None = None, inner_diameter_m: float | None = None, pipe_wall_conductivity_w_m_k: float | None = None, dew_point_margin_k: float = DEFAULT_DEW_MARGIN_K
+dataclass PipeInsulationResultSI: insulated_outer_diameter_m: float, h_ext_w_m2_k: float, r_wall_m_k_w: float, r_insulation_m_k_w: float, r_ext_m_k_w: float, r_total_m_k_w: float, linear_heat_flux_w_m: float, ambient_heat_w: float, surface_temp_k: float, dew_point_temp_k: float, dew_point_margin_actual_k: float, is_condensing: bool, is_dew_margin_ok: bool, warnings: tuple[ValidationIssue, ...] = ()
+def get_insulation_presets_si() -> tuple[InsulationMaterialPresetSI, ...]
+def compute_dew_point_temp_si(ambient_temp_k: float, relative_humidity: float) -> float
+def compute_external_convection_h_si(air_velocity_m_s: float) -> float
+def evaluate_pipe_insulation_si(spec: PipeInsulationInputSI) -> PipeInsulationResultSI
+def select_min_anti_sweat_thickness_si(spec: PipeInsulationInputSI, candidates_m: Sequence[float]=STANDARD_INSULATION_THICKNESSES_M) -> tuple[float | None, PipeInsulationResultSI]
 
 ### src/coolnet/core/thermo.py
 int: coolnet.core.validation
@@ -905,6 +949,24 @@ class ProjectSessionController
   def run_autosave_if_needed(self) -> Path | None
   def close(self, *, discard_unsaved: bool=False) -> None
 def inspect_project_recovery(path: Path | str) -> OpenRecoveryInfo
+
+### src/coolnet/ui/underlay_geometry.py
+int: coolnet.project.models, coolnet.ui.canvas_geometry
+MIN_CALIBRATION_WORLD_DIST: Final[float] = 1e-06
+MAX_RENDER_BUFFER_DIM_PX: Final[int] = 4096
+class UnderlayGeometryError(ValueError)
+dataclass UnderlaySpec2D: image_path: str, image_width_px: int, image_height_px: int, origin_world: CanvasPoint2D = CanvasPoint2D(0.0, 0.0), world_units_per_image_px: float = 1.0, meters_per_world_unit: float | None = None, opacity: float = 0.55, visible: bool = True, locked: bool = True
+dataclass UnderlayViewportCrop: crop_left_px: int, crop_top_px: int, crop_right_px: int, crop_bottom_px: int, screen_x_px: float, screen_y_px: float, target_width_px: int, target_height_px: int
+dataclass RulerMeasurement2D: points_world: tuple[CanvasPoint2D, ...], segment_lengths_world: tuple[float, ...], total_world_length: float, total_physical_length_m: float | None, is_calibrated: bool
+def validate_underlay_spec(spec: UnderlaySpec2D) -> UnderlaySpec2D
+def underlay_world_bounds(spec: UnderlaySpec2D) -> CanvasRect2D
+def image_px_to_world(spec: UnderlaySpec2D, u_px: float, v_px: float) -> CanvasPoint2D
+def world_to_image_px(spec: UnderlaySpec2D, point_world: CanvasPoint2D) -> CanvasPoint2D
+def calibrate_underlay_from_two_points(spec: UnderlaySpec2D, p1_world: CanvasPoint2D, p2_world: CanvasPoint2D, real_distance_m: float) -> UnderlaySpec2D
+def compute_underlay_viewport_crop(camera: Camera2D, spec: UnderlaySpec2D, viewport_width_px: float, viewport_height_px: float, *, max_buffer_dim_px: int=MAX_RENDER_BUFFER_DIM_PX) -> UnderlayViewportCrop | None
+def measure_polyline_length(points_world: Sequence[CanvasPoint2D], *, meters_per_world_unit: float | None=None) -> RulerMeasurement2D
+def underlay_spec_to_dict(spec: UnderlaySpec2D) -> dict[str, Any]
+def underlay_spec_from_dict(payload: Mapping[str, Any]) -> UnderlaySpec2D
 
 ### src/coolnet/ui/unit_presenter.py
 int: coolnet.core.network_diagnostics, coolnet.core.network_solver, coolnet.core.refrigeration_diag, coolnet.core.units, coolnet.core.validation, coolnet.project.models, coolnet.project.runner
