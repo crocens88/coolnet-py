@@ -9,6 +9,7 @@
 - docs/llm_metrics.md
 - docs/mapa_kodu.md
 - docs/plan_ramowy.md
+- docs/skills_snapshot.md
 - docs/status.md
 - docs/zeszyt_*.md: 9 plikow
 - scripts/check.ps1
