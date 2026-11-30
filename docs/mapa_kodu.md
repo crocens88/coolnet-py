@@ -580,7 +580,7 @@ PROJECT_SCHEMA_VERSION: Final[int] = 2
 class ProjectModelError(ValueError)
   def __init__(self, issues: list[ValidationIssue] | tuple[ValidationIssue, ...]) -> None
 dataclass CanvasPoint2D: x: float, y: float
-dataclass ProjectUnderlaySI: image_path: str, image_width_px: int, image_height_px: int, origin_world: CanvasPoint2D = CanvasPoint2D(0.0, 0.0), world_units_per_image_px: float = 1.0, meters_per_world_unit: float | None = None, opacity: float = 0.55, visible: bool = True, locked: bool = True
+dataclass ProjectUnderlaySI: image_path: str, image_width_px: int, image_height_px: int, origin_world: CanvasPoint2D = CanvasPoint2D(0.0, 0.0), world_units_per_image_px: float = 1.0, meters_per_world_unit: float | None = None, opacity: float = 0.55, visible: bool = True, locked: bool = True, pdf_page_index: int = 0, pdf_render_dpi: float = 150.0
 dataclass DisplayPreferencesSI: p_atm_pa: float = STANDARD_ATMOSPHERE_PA, pressure_unit: str = 'bar(a)', pressure_drop_unit: str = 'kPa', temperature_unit: str = '°C', temp_delta_unit: str = 'K', length_unit: str = 'm', diameter_unit: str = 'mm', mass_flow_unit: str = 'kg/h', power_unit: str = 'kW'
 dataclass ProjectMetadataSI: project_id: str, name: str, author: str = '', description: str = '', created_at_utc: str = '', updated_at_utc: str = ''
 dataclass ProjectNodeSI: node_id: str, role: NodeRole, label: str = '', elevation_m: float | None = None, canvas_pos: CanvasPoint2D | None = None, symbol_kind: str | None = None, engineering: NodeEngineeringParamsSI | None = None
@@ -1067,7 +1067,7 @@ int: coolnet.project.models, coolnet.ui.canvas_geometry
 MIN_CALIBRATION_WORLD_DIST: Final[float] = 1e-06
 MAX_RENDER_BUFFER_DIM_PX: Final[int] = 4096
 class UnderlayGeometryError(ValueError)
-dataclass UnderlaySpec2D: image_path: str, image_width_px: int, image_height_px: int, origin_world: CanvasPoint2D = CanvasPoint2D(0.0, 0.0), world_units_per_image_px: float = 1.0, meters_per_world_unit: float | None = None, opacity: float = 0.55, visible: bool = True, locked: bool = True
+dataclass UnderlaySpec2D: image_path: str, image_width_px: int, image_height_px: int, origin_world: CanvasPoint2D = CanvasPoint2D(0.0, 0.0), world_units_per_image_px: float = 1.0, meters_per_world_unit: float | None = None, opacity: float = 0.55, visible: bool = True, locked: bool = True, pdf_page_index: int = 0, pdf_render_dpi: float = 150.0
 dataclass UnderlayViewportCrop: crop_left_px: int, crop_top_px: int, crop_right_px: int, crop_bottom_px: int, screen_x_px: float, screen_y_px: float, target_width_px: int, target_height_px: int
 dataclass RulerMeasurement2D: points_world: tuple[CanvasPoint2D, ...], segment_lengths_world: tuple[float, ...], total_world_length: float, total_physical_length_m: float | None, is_calibrated: bool
 def validate_underlay_spec(spec: UnderlaySpec2D) -> UnderlaySpec2D

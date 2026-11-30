@@ -92,10 +92,45 @@ def test_viewport_crop_clamps_huge_zoom_to_max_buffer() -> None:
 
 
 def test_underlay_spec_dict_round_trip() -> None:
-    spec = _base_spec(meters_per_world_unit=0.025, locked=False)
+    spec = _base_spec(
+        meters_per_world_unit=0.025,
+        locked=False,
+        pdf_page_index=2,
+        pdf_render_dpi=200.0,
+    )
     payload = underlay_spec_to_dict(spec)
+    assert payload["pdf_page_index"] == 2
+    assert payload["pdf_render_dpi"] == 200.0
     restored = underlay_spec_from_dict(payload)
     assert restored == spec
+
+
+def test_underlay_spec_from_dict_legacy_defaults_without_pdf_keys() -> None:
+    payload = underlay_spec_to_dict(_base_spec())
+    del payload["pdf_page_index"]
+    del payload["pdf_render_dpi"]
+    restored = underlay_spec_from_dict(payload)
+    assert restored.pdf_page_index == 0
+    assert restored.pdf_render_dpi == 150.0
+
+
+@pytest.mark.parametrize(
+    "bad_fields",
+    [
+        {"pdf_page_index": -1},
+        {"pdf_page_index": True},
+        {"pdf_render_dpi": 35.9},
+        {"pdf_render_dpi": 600.1},
+        {"pdf_render_dpi": math.nan},
+    ],
+)
+def test_underlay_spec_from_dict_rejects_invalid_pdf_params(
+    bad_fields: dict[str, object],
+) -> None:
+    payload = underlay_spec_to_dict(_base_spec())
+    payload.update(bad_fields)
+    with pytest.raises(UnderlayGeometryError):
+        underlay_spec_from_dict(payload)
 
 
 def test_underlay_world_bounds_and_uncalibrated_ruler() -> None:
@@ -127,6 +162,14 @@ def test_underlay_world_bounds_and_uncalibrated_ruler() -> None:
         {"opacity": 0.04},
         {"opacity": 1.01},
         {"opacity": False},
+        {"pdf_page_index": -1},
+        {"pdf_page_index": True},
+        {"pdf_page_index": False},
+        {"pdf_render_dpi": 35.9},
+        {"pdf_render_dpi": 600.1},
+        {"pdf_render_dpi": math.nan},
+        {"pdf_render_dpi": math.inf},
+        {"pdf_render_dpi": True},
     ],
 )
 def test_validate_underlay_spec_rejects_invalid_values(overrides: dict[str, object]) -> None:

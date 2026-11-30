@@ -140,6 +140,8 @@ class ProjectUnderlaySI:
     opacity: float = 0.55
     visible: bool = True
     locked: bool = True
+    pdf_page_index: int = 0
+    pdf_render_dpi: float = 150.0
 
     def __post_init__(self) -> None:
         validate_project_underlay_si(self)
@@ -185,6 +187,15 @@ def validate_project_underlay_si(underlay: ProjectUnderlaySI) -> None:
         issues.append(_issue("INVALID_BOOL", "visible", "Expected bool."))
     if not isinstance(underlay.locked, bool):
         issues.append(_issue("INVALID_BOOL", "locked", "Expected bool."))
+    if not _is_int(underlay.pdf_page_index) or underlay.pdf_page_index < 0:
+        issues.append(
+            _issue(
+                "INVALID_PDF_PAGE_INDEX",
+                "pdf_page_index",
+                "Expected non-negative integer.",
+            )
+        )
+    _req_real(underlay.pdf_render_dpi, "pdf_render_dpi", issues, ge=36.0, le=600.0)
     if issues:
         raise ProjectModelError(issues)
 

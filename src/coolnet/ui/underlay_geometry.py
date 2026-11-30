@@ -33,6 +33,8 @@ class UnderlaySpec2D:
     opacity: float = 0.55
     visible: bool = True
     locked: bool = True
+    pdf_page_index: int = 0
+    pdf_render_dpi: float = 150.0
 
 
 @dataclass(frozen=True)
@@ -107,6 +109,15 @@ def validate_underlay_spec(spec: UnderlaySpec2D) -> UnderlaySpec2D:
         raise UnderlayGeometryError("visible must be bool")
     if not isinstance(spec.locked, bool):
         raise UnderlayGeometryError("locked must be bool")
+    if (
+        isinstance(spec.pdf_page_index, bool)
+        or not isinstance(spec.pdf_page_index, int)
+        or spec.pdf_page_index < 0
+    ):
+        raise UnderlayGeometryError("pdf_page_index must be an integer >= 0")
+    dpi = _validate_finite_float(spec.pdf_render_dpi, "pdf_render_dpi")
+    if dpi < 36.0 or dpi > 600.0:
+        raise UnderlayGeometryError("pdf_render_dpi must be within [36.0, 600.0]")
     return spec
 
 
@@ -275,6 +286,8 @@ def underlay_spec_to_dict(spec: UnderlaySpec2D) -> dict[str, Any]:
         "opacity": spec.opacity,
         "visible": spec.visible,
         "locked": spec.locked,
+        "pdf_page_index": spec.pdf_page_index,
+        "pdf_render_dpi": spec.pdf_render_dpi,
     }
 
 
@@ -304,5 +317,7 @@ def underlay_spec_from_dict(payload: Mapping[str, Any]) -> UnderlaySpec2D:
         opacity=payload.get("opacity", 0.55),
         visible=payload.get("visible", True),
         locked=payload.get("locked", True),
+        pdf_page_index=payload.get("pdf_page_index", 0),
+        pdf_render_dpi=payload.get("pdf_render_dpi", 150.0),
     )
     return validate_underlay_spec(spec)

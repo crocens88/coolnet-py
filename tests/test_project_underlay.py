@@ -77,6 +77,8 @@ def test_valid_project_underlay_defaults_and_custom() -> None:
     assert default_u.opacity == 0.55
     assert default_u.visible is True
     assert default_u.locked is True
+    assert default_u.pdf_page_index == 0
+    assert default_u.pdf_render_dpi == 150.0
 
     custom_u = _sample_underlay()
     validate_project_underlay_si(custom_u)
@@ -113,6 +115,16 @@ def test_valid_project_underlay_defaults_and_custom() -> None:
         {"opacity": True},
         {"visible": 1},
         {"locked": "yes"},
+        {"pdf_page_index": -1},
+        {"pdf_page_index": True},
+        {"pdf_page_index": False},
+        {"pdf_page_index": 1.5},
+        {"pdf_render_dpi": 35.9},
+        {"pdf_render_dpi": 600.1},
+        {"pdf_render_dpi": 0.0},
+        {"pdf_render_dpi": math.nan},
+        {"pdf_render_dpi": math.inf},
+        {"pdf_render_dpi": True},
     ],
 )
 def test_invalid_project_underlay_raises_model_error(kwargs: dict[str, object]) -> None:
@@ -145,6 +157,8 @@ def test_validate_zone_document_checks_underlay() -> None:
     object.__setattr__(broken_underlay, "opacity", 0.55)
     object.__setattr__(broken_underlay, "visible", True)
     object.__setattr__(broken_underlay, "locked", True)
+    object.__setattr__(broken_underlay, "pdf_page_index", 0)
+    object.__setattr__(broken_underlay, "pdf_render_dpi", 150.0)
 
     broken_zone = object.__new__(ProjectZoneSI)
     for field_name in zone.__dataclass_fields__:
@@ -193,6 +207,48 @@ def test_backward_compatibility_v2_payload_without_underlay_key() -> None:
     assert restored.get_zone("z_legacy").underlay is None
 
 
+def test_json_round_trip_with_custom_pdf_params() -> None:
+    pdf_underlay = replace(
+        _sample_underlay(),
+        image_path="plans/layout.pdf",
+        pdf_page_index=2,
+        pdf_render_dpi=200.0,
+    )
+    zone = ProjectZoneSI(
+        zone_id="z_pdf",
+        name="PDF Zone",
+        zone_type=_ZT_A,
+        underlay=pdf_underlay,
+    )
+    project = _make_project_with_zones(zone)
+    raw_json = project_to_json(project)
+    restored = project_from_json(raw_json)
+    restored_underlay = restored.get_zone("z_pdf").underlay
+    assert restored_underlay == pdf_underlay
+    assert restored_underlay is not None
+    assert restored_underlay.pdf_page_index == 2
+    assert restored_underlay.pdf_render_dpi == 200.0
+
+
+def test_backward_compatibility_v2_underlay_without_pdf_keys() -> None:
+    zone = ProjectZoneSI(
+        zone_id="z_old_u",
+        name="Old Underlay Zone",
+        zone_type=_ZT_A,
+        underlay=_sample_underlay(),
+    )
+    payload = project_to_dict(_make_project_with_zones(zone))
+    underlay_dict = payload["zones"][0]["underlay"]
+    del underlay_dict["pdf_page_index"]
+    del underlay_dict["pdf_render_dpi"]
+
+    restored = project_from_dict(payload)
+    restored_underlay = restored.get_zone("z_old_u").underlay
+    assert restored_underlay is not None
+    assert restored_underlay.pdf_page_index == 0
+    assert restored_underlay.pdf_render_dpi == 150.0
+
+
 @pytest.mark.parametrize(
     ("bad_underlay", "expected_path_prefix"),
     [
@@ -239,6 +295,51 @@ def test_backward_compatibility_v2_payload_without_underlay_key() -> None:
                 "visible": "true",
             },
             "zones[0].underlay.visible",
+        ),
+        (
+            {
+                "image_path": "a.pdf",
+                "image_width_px": 100,
+                "image_height_px": 100,
+                "pdf_page_index": -1,
+            },
+            "zones[0].underlay.pdf_page_index",
+        ),
+        (
+            {
+                "image_path": "a.pdf",
+                "image_width_px": 100,
+                "image_height_px": 100,
+                "pdf_page_index": True,
+            },
+            "zones[0].underlay.pdf_page_index",
+        ),
+        (
+            {
+                "image_path": "a.pdf",
+                "image_width_px": 100,
+                "image_height_px": 100,
+                "pdf_render_dpi": 35.0,
+            },
+            "zones[0].underlay.pdf_render_dpi",
+        ),
+        (
+            {
+                "image_path": "a.pdf",
+                "image_width_px": 100,
+                "image_height_px": 100,
+                "pdf_render_dpi": 601.0,
+            },
+            "zones[0].underlay.pdf_render_dpi",
+        ),
+        (
+            {
+                "image_path": "a.pdf",
+                "image_width_px": 100,
+                "image_height_px": 100,
+                "pdf_render_dpi": math.nan,
+            },
+            "zones[0].underlay.pdf_render_dpi",
         ),
     ],
 )
@@ -349,6 +450,13 @@ _underlay_strategy = st.builds(
     ),
     visible=st.booleans(),
     locked=st.booleans(),
+    pdf_page_index=st.integers(min_value=0, max_value=500),
+    pdf_render_dpi=st.floats(
+        min_value=36.0,
+        max_value=600.0,
+        allow_nan=False,
+        allow_infinity=False,
+    ),
 )
 
 

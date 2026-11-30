@@ -1013,6 +1013,8 @@ def _underlay_to_dict(underlay: ProjectUnderlaySI) -> dict[str, Any]:
         "opacity": float(underlay.opacity),
         "visible": bool(underlay.visible),
         "locked": bool(underlay.locked),
+        "pdf_page_index": int(underlay.pdf_page_index),
+        "pdf_render_dpi": float(underlay.pdf_render_dpi),
     }
 
 
@@ -1092,6 +1094,26 @@ def _underlay_from_dict(raw: Any, field_path: str) -> ProjectUnderlaySI:
         if "locked" in mapping
         else True
     )
+    pdf_page_index = (
+        _require_int(mapping["pdf_page_index"], f"{field_path}.pdf_page_index")
+        if "pdf_page_index" in mapping
+        else 0
+    )
+    if pdf_page_index < 0:
+        raise ProjectPersistenceError(
+            "pdf_page_index must be >= 0.",
+            field_path=f"{field_path}.pdf_page_index",
+        )
+    pdf_render_dpi = (
+        _require_float(mapping["pdf_render_dpi"], f"{field_path}.pdf_render_dpi")
+        if "pdf_render_dpi" in mapping
+        else 150.0
+    )
+    if pdf_render_dpi < 36.0 or pdf_render_dpi > 600.0:
+        raise ProjectPersistenceError(
+            "pdf_render_dpi must be within [36.0, 600.0].",
+            field_path=f"{field_path}.pdf_render_dpi",
+        )
     try:
         return ProjectUnderlaySI(
             image_path=image_path,
@@ -1103,6 +1125,8 @@ def _underlay_from_dict(raw: Any, field_path: str) -> ProjectUnderlaySI:
             opacity=opacity,
             visible=visible,
             locked=locked,
+            pdf_page_index=pdf_page_index,
+            pdf_render_dpi=pdf_render_dpi,
         )
     except (ProjectModelError, TypeError, ValueError) as exc:
         raise ProjectPersistenceError(str(exc), field_path=field_path) from exc
