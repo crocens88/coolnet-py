@@ -870,7 +870,7 @@ class CoolNetMainWindow(ttk.Frame)
   def switch_module(self, module_key: str) -> None
   def open_units_preferences_dialog(self) -> tk.Toplevel
   def refresh_all_views(self) -> None
-  def load_zone_underlay(self, image_path: Path | str, *, opacity: float=0.55) -> ProjectUnderlaySI | None
+  def load_zone_underlay(self, image_path: Path | str, *, opacity: float=0.55, pdf_page_index: int=0, pdf_render_dpi: float=150.0) -> ProjectUnderlaySI | None
   def toggle_zone_underlay_visibility(self, visible: bool | None=None) -> bool
   def set_zone_underlay_opacity(self, opacity: float) -> bool
   def remove_zone_underlay(self) -> bool
@@ -1082,9 +1082,10 @@ def underlay_spec_from_dict(payload: Mapping[str, Any]) -> UnderlaySpec2D
 
 ### src/coolnet/ui/underlay_renderer.py
 int: coolnet.ui.canvas_geometry, coolnet.ui.underlay_geometry
-ext: PIL
+ext: PIL, pypdfium2
+MAX_PDF_RENDER_DIM_PX: Final[int] = 6000
 class UnderlayRenderStatus(StrEnum): RENDERED='rendered', HIDDEN_OR_OUT_OF_VIEW='hidden_or_out_of_view', MISSING_FILE='missing_file', LOAD_ERROR='load_error'
-dataclass UnderlayImageInfo: path: str, width_px: int, height_px: int
+dataclass UnderlayImageInfo: path: str, width_px: int, height_px: int, page_count: int = 1
 dataclass RenderedUnderlayFrame: status: UnderlayRenderStatus, crop: UnderlayViewportCrop | None = None, rgba_image: Image.Image | None = None, message_ascii_pl: str = ''
 class UnderlayCanvasRenderer
   def __init__(self) -> None
@@ -1092,7 +1093,8 @@ class UnderlayCanvasRenderer
   def invalidate(self) -> None
   def render_frame(self, camera: Camera2D, spec: UnderlaySpec2D, viewport_width_px: float, viewport_height_px: float, *, base_dir: Path | str | None=None, max_buffer_dim_px: int=MAX_RENDER_BUFFER_DIM_PX) -> RenderedUnderlayFrame
   def render_to_canvas(self, canvas: tk.Canvas, camera: Camera2D, spec: UnderlaySpec2D, viewport_width_px: float, viewport_height_px: float, *, base_dir: Path | str | None=None, tag: str='underlay') -> RenderedUnderlayFrame
-def probe_underlay_image_size(image_path: Path | str) -> UnderlayImageInfo
+def get_pdf_page_count(pdf_path: Path | str) -> int
+def probe_underlay_image_size(image_path: Path | str, *, pdf_page_index: int=0, pdf_render_dpi: float=150.0) -> UnderlayImageInfo
 
 ### src/coolnet/ui/unit_presenter.py
 int: coolnet.core.network_diagnostics, coolnet.core.network_solver, coolnet.core.refrigeration_diag, coolnet.core.units, coolnet.core.validation, coolnet.project.models, coolnet.project.runner

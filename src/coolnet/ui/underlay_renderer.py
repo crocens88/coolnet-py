@@ -1,7 +1,9 @@
+import math
 import tkinter as tk
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import Final
 
 from PIL import Image, ImageTk, UnidentifiedImageError
 
@@ -12,6 +14,8 @@ from coolnet.ui.underlay_geometry import (
     UnderlayViewportCrop,
     compute_underlay_viewport_crop,
 )
+
+MAX_PDF_RENDER_DIM_PX: Final[int] = 6000
 
 _IMAGE_LOAD_ERRORS = (
     UnidentifiedImageError,
@@ -35,6 +39,7 @@ class UnderlayImageInfo:
     path: str
     width_px: int
     height_px: int
+    page_count: int = 1
 
 
 @dataclass(frozen=True)
@@ -58,7 +63,131 @@ def _resolve_underlay_path(
     return raw_path.resolve()
 
 
-def probe_underlay_image_size(image_path: Path | str) -> UnderlayImageInfo:
+def _is_pdf_path(path: Path) -> bool:
+    return path.suffix.lower() == ".pdf"
+
+
+def _import_pypdfium2():
+    try:
+        import pypdfium2
+    except ImportError as exc:
+        raise ValueError(
+            "Brak biblioteki pypdfium2 do obslugi podkladow PDF."
+        ) from exc
+    return pypdfium2
+
+
+def _validate_pdf_params(pdf_page_index: int, pdf_render_dpi: float) -> tuple[int, float]:
+    if isinstance(pdf_page_index, bool) or not isinstance(pdf_page_index, int):
+        raise ValueError(f"Nieprawidlowy indeks strony PDF: {pdf_page_index}")
+    if isinstance(pdf_render_dpi, bool) or not isinstance(pdf_render_dpi, (int, float)):
+        raise ValueError(f"Nieprawidlowa rozdzielczosc DPI dla PDF: {pdf_render_dpi}")
+    dpi_val = float(pdf_render_dpi)
+    if not math.isfinite(dpi_val) or dpi_val <= 0.0:
+        raise ValueError(f"Rozdzielczosc DPI dla PDF musi byc dodatnia: {pdf_render_dpi}")
+    return pdf_page_index, dpi_val
+
+
+def _compute_pdf_render_scale(w_pt: float, h_pt: float, pdf_render_dpi: float) -> float:
+    max_pt = max(float(w_pt), float(h_pt))
+    if not math.isfinite(max_pt) or max_pt <= 0.0:
+        raise ValueError(f"Nieprawidlowe wymiary strony PDF: {w_pt}x{h_pt}")
+    return min(pdf_render_dpi / 72.0, MAX_PDF_RENDER_DIM_PX / max_pt)
+
+
+def _rasterize_pdf_page(
+    resolved_path: Path,
+    pdf_page_index: int,
+    pdf_render_dpi: float,
+    *,
+    convert_to_rgba: bool,
+) -> tuple[int, int, int, Image.Image | None]:
+    page_idx, dpi_val = _validate_pdf_params(pdf_page_index, pdf_render_dpi)
+    pdfium = _import_pypdfium2()
+    pdf_errors = (pdfium.PdfiumError, OSError, ValueError, RuntimeError)
+
+    pdf = None
+    page = None
+    bitmap = None
+    try:
+        try:
+            pdf = pdfium.PdfDocument(str(resolved_path))
+        except pdf_errors as exc:
+            raise ValueError(f"Nie mozna odczytac pliku PDF: {resolved_path}") from exc
+
+        page_count = len(pdf)
+        if page_count <= 0:
+            raise ValueError(f"Plik PDF nie zawiera zadnych stron: {resolved_path}")
+        if page_idx < 0 or page_idx >= page_count:
+            raise ValueError(
+                f"Indeks strony PDF poza zakresem (0..{page_count - 1}): {page_idx}"
+            )
+
+        try:
+            page = pdf[page_idx]
+            w_pt, h_pt = page.get_size()
+            scale = _compute_pdf_render_scale(w_pt, h_pt, dpi_val)
+            bitmap = page.render(scale=scale)
+            width_px = int(bitmap.width)
+            height_px = int(bitmap.height)
+            rgba_img = bitmap.to_pil().convert("RGBA") if convert_to_rgba else None
+        except pdf_errors as exc:
+            raise ValueError(
+                f"Blad rasteryzacji strony {page_idx + 1} pliku PDF: {resolved_path}"
+            ) from exc
+
+        if width_px <= 0 or height_px <= 0:
+            raise ValueError(
+                f"Nieprawidlowe wymiary wyrenderowanej strony PDF: {width_px}x{height_px}"
+            )
+        return width_px, height_px, page_count, rgba_img
+    finally:
+        if bitmap is not None:
+            bitmap.close()
+        if page is not None:
+            page.close()
+        if pdf is not None:
+            pdf.close()
+
+
+def get_pdf_page_count(pdf_path: Path | str) -> int:
+    try:
+        resolved = _resolve_underlay_path(pdf_path)
+    except (OSError, ValueError) as exc:
+        if isinstance(exc, FileNotFoundError):
+            raise
+        raise ValueError(f"Nieprawidlowa sciezka pliku PDF: {pdf_path}") from exc
+
+    if not resolved.exists() or not resolved.is_file():
+        raise FileNotFoundError(f"Brak pliku PDF: {resolved}")
+
+    if not _is_pdf_path(resolved):
+        raise ValueError(f"Plik podkladu nie ma rozszerzenia .pdf: {resolved}")
+
+    pdfium = _import_pypdfium2()
+    pdf_errors = (pdfium.PdfiumError, OSError, ValueError, RuntimeError)
+    pdf = None
+    try:
+        try:
+            pdf = pdfium.PdfDocument(str(resolved))
+            page_count = len(pdf)
+        except pdf_errors as exc:
+            raise ValueError(f"Nie mozna odczytac pliku PDF: {resolved}") from exc
+    finally:
+        if pdf is not None:
+            pdf.close()
+
+    if page_count <= 0:
+        raise ValueError(f"Plik PDF nie zawiera zadnych stron: {resolved}")
+    return page_count
+
+
+def probe_underlay_image_size(
+    image_path: Path | str,
+    *,
+    pdf_page_index: int = 0,
+    pdf_render_dpi: float = 150.0,
+) -> UnderlayImageInfo:
     try:
         resolved = _resolve_underlay_path(image_path)
     except (OSError, ValueError) as exc:
@@ -68,6 +197,20 @@ def probe_underlay_image_size(image_path: Path | str) -> UnderlayImageInfo:
 
     if not resolved.exists() or not resolved.is_file():
         raise FileNotFoundError(f"Brak pliku podkladu: {resolved}")
+
+    if _is_pdf_path(resolved):
+        width_px, height_px, page_count, _ = _rasterize_pdf_page(
+            resolved,
+            pdf_page_index,
+            pdf_render_dpi,
+            convert_to_rgba=False,
+        )
+        return UnderlayImageInfo(
+            path=str(resolved),
+            width_px=width_px,
+            height_px=height_px,
+            page_count=page_count,
+        )
 
     try:
         with Image.open(resolved) as img:
@@ -84,12 +227,13 @@ def probe_underlay_image_size(image_path: Path | str) -> UnderlayImageInfo:
         path=str(resolved),
         width_px=int(width_px),
         height_px=int(height_px),
+        page_count=1,
     )
 
 
 class UnderlayCanvasRenderer:
     def __init__(self) -> None:
-        self._cache_key: tuple[Path, int, int] | None = None
+        self._cache_key: tuple[Path, int, int, int, float] | None = None
         self._cached_rgba: Image.Image | None = None
         self._last_photo_image: ImageTk.PhotoImage | None = None
 
@@ -102,14 +246,37 @@ class UnderlayCanvasRenderer:
         self._cached_rgba = None
         self._last_photo_image = None
 
-    def _load_cached_rgba(self, resolved_path: Path) -> Image.Image:
+    def _load_cached_rgba(
+        self,
+        resolved_path: Path,
+        *,
+        pdf_page_index: int = 0,
+        pdf_render_dpi: float = 150.0,
+    ) -> Image.Image:
         stat_result = resolved_path.stat()
-        key = (resolved_path, stat_result.st_mtime_ns, stat_result.st_size)
+        dpi_key = round(float(pdf_render_dpi), 2)
+        key = (
+            resolved_path,
+            stat_result.st_mtime_ns,
+            stat_result.st_size,
+            int(pdf_page_index),
+            dpi_key,
+        )
         if self._cache_key == key and self._cached_rgba is not None:
             return self._cached_rgba
 
-        with Image.open(resolved_path) as img:
-            rgba = img.convert("RGBA")
+        if _is_pdf_path(resolved_path):
+            _, _, _, rgba = _rasterize_pdf_page(
+                resolved_path,
+                pdf_page_index,
+                pdf_render_dpi,
+                convert_to_rgba=True,
+            )
+            if rgba is None:
+                raise ValueError(f"Nie udalo sie zrasteryzowac pliku PDF: {resolved_path}")
+        else:
+            with Image.open(resolved_path) as img:
+                rgba = img.convert("RGBA")
 
         self._cache_key = key
         self._cached_rgba = rgba
@@ -158,13 +325,19 @@ class UnderlayCanvasRenderer:
             )
 
         try:
-            src_rgba = self._load_cached_rgba(resolved)
-        except _IMAGE_LOAD_ERRORS:
+            src_rgba = self._load_cached_rgba(
+                resolved,
+                pdf_page_index=spec.pdf_page_index,
+                pdf_render_dpi=spec.pdf_render_dpi,
+            )
+        except _IMAGE_LOAD_ERRORS as exc:
             self._cache_key = None
             self._cached_rgba = None
+            detail = str(exc) if isinstance(exc, ValueError) and str(exc) else ""
+            msg = detail or f"Uszkodzony lub nieobslugiwany obraz: {resolved}"
             return RenderedUnderlayFrame(
                 status=UnderlayRenderStatus.LOAD_ERROR,
-                message_ascii_pl=f"Uszkodzony lub nieobslugiwany obraz: {resolved}",
+                message_ascii_pl=msg,
             )
 
         crop = compute_underlay_viewport_crop(

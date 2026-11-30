@@ -68,11 +68,13 @@
 | 2026-11-30 14:55 | A4-QA | Tester | Sredni | default | 1 | 486 | 4015 | - | OK | src\coolnet\ui\underlay_renderer.py; tests\test_underlay_ui_integration.py | FIX PhotoImage master=canvas oraz test E2E otwierania .coolnet.json z brakujacym podkladem |
 | 2026-11-30 14:57 | A4-QA | Tester | Sredni | default | 1 | 486 | 4015 | - | OK | src\coolnet\ui\underlay_renderer.py; tests\test_underlay_ui_integration.py | Finalna bramka check.ps1 po poprawce PhotoImage master=canvas i dopisaniu testu E2E |
 | 2026-11-30 15:12 | A4-PDF-1 | Programista | Sredni | default | 0 | 3399 | 33621 | - | OK | src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\ui\underlay_geometry.py; tests\test_project_underlay.py; tests\test_underlay_geometry.py | 1. strzal: pdf_page_index i pdf_render_dpi |
+| 2026-11-30 15:18 | A4-PDF-2 | GUI-Dev | Sredni | default | 0 | 4527 | 42177 | - | FAIL | src\coolnet\ui\underlay_renderer.py; src\coolnet\ui\schematic_canvas_v2.py; src\coolnet\ui\main_window.py; tests\test_underlay_renderer.py; tests\test_underlay_ui_integration.py | 1. strzal |
+| 2026-11-30 15:18 | A4-PDF-2 | GUI-Dev | Sredni | default | 1 | 739 | 6690 | - | OK | tests\test_underlay_renderer.py; tests\test_underlay_ui_integration.py | fix E501, dpi<=600 i undo/redo return |
 
 ## Podsumowanie wedlug modelu
 
 | Model | Sesje | Poprawki | Linie_kodu | Suma_tok_est | Srednio_tok | Sr_myslenie_s |
 |---|---:|---:|---:|---:|---:|---:|
-| Sredni | 50 | 52 | 128949 | 1269358 | 25387 | - |
+| Sredni | 52 | 53 | 134215 | 1318225 | 25350 | - |
 | Carbon | 13 | 25 | 18955 | 187662 | 14436 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |

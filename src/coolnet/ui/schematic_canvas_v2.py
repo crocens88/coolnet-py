@@ -199,6 +199,8 @@ def _underlay_to_spec(underlay: ProjectUnderlaySI) -> UnderlaySpec2D:
         opacity=underlay.opacity,
         visible=underlay.visible,
         locked=underlay.locked,
+        pdf_page_index=underlay.pdf_page_index,
+        pdf_render_dpi=underlay.pdf_render_dpi,
     )
 
 

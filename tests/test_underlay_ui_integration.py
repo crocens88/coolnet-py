@@ -222,3 +222,57 @@ def test_underlay_e2e_save_delete_png_reopen_missing_file(tmp_path: Path) -> Non
         if win2 is not None:
             win2.destroy()
         root.destroy()
+
+
+def _make_two_page_pdf(path: Path) -> Path:
+    img1 = Image.new("RGB", (180, 120), color=(200, 70, 70))
+    img2 = Image.new("RGB", (120, 180), color=(70, 90, 210))
+    img1.save(path, "PDF", resolution=72.0, save_all=True, append_images=[img2])
+    return path
+
+
+def test_underlay_pdf_load_canvas_render_and_undo_redo(tmp_path: Path) -> None:
+    root = _create_tk_root()
+    win: CoolNetMainWindow | None = None
+    try:
+        pdf_path = _make_two_page_pdf(tmp_path / "rzut_hala.pdf")
+        win = CoolNetMainWindow(root, enable_background_timers=False)
+        win.pack(fill=tk.BOTH, expand=True)
+        root.update_idletasks()
+
+        loaded = win.load_zone_underlay(
+            pdf_path,
+            pdf_page_index=1,
+            pdf_render_dpi=120.0,
+        )
+        root.update_idletasks()
+
+        assert loaded is not None
+        zone = _active_zone(win)
+        assert zone.underlay is not None
+        assert zone.underlay.pdf_page_index == 1
+        assert zone.underlay.pdf_render_dpi == pytest.approx(120.0)
+
+        frame = win.canvas_widget.last_underlay_frame
+        assert frame is not None
+        assert frame.status == UnderlayRenderStatus.RENDERED
+        assert len(win.canvas_widget.canvas.find_withtag("underlay")) == 1
+
+        assert win.session.undo() is not None
+        win.refresh_all_views()
+        root.update_idletasks()
+        assert _active_zone(win).underlay is None
+        assert len(win.canvas_widget.canvas.find_withtag("underlay")) == 0
+
+        assert win.session.redo() is not None
+        win.refresh_all_views()
+        root.update_idletasks()
+        redone = _active_zone(win).underlay
+        assert redone is not None
+        assert redone.pdf_page_index == 1
+        assert redone.pdf_render_dpi == pytest.approx(120.0)
+        assert len(win.canvas_widget.canvas.find_withtag("underlay")) == 1
+    finally:
+        if win is not None:
+            win.destroy()
+        root.destroy()

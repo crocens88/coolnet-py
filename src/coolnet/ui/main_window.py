@@ -7,7 +7,7 @@ import tkinter as tk
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Final
 
 from coolnet.catalog.models import FittingSnapshotSI
@@ -62,6 +62,7 @@ from coolnet.ui.session_controller import (
 )
 from coolnet.ui.underlay_renderer import (
     UnderlayRenderStatus,
+    get_pdf_page_count,
     probe_underlay_image_size,
 )
 from coolnet.ui.unit_presenter import (
@@ -568,7 +569,7 @@ class CoolNetMainWindow(ttk.Frame):
 
         self._underlay_load_btn = ttk.Button(
             underlay_bar,
-            text="Podklad PNG/JPG",
+            text="Podklad PDF/PNG/JPG",
             command=self._on_load_underlay_dialog,
         )
         self._underlay_load_btn.pack(side=tk.LEFT, padx=(0, 4))
@@ -906,6 +907,8 @@ class CoolNetMainWindow(ttk.Frame):
         image_path: Path | str,
         *,
         opacity: float = 0.55,
+        pdf_page_index: int = 0,
+        pdf_render_dpi: float = 150.0,
     ) -> ProjectUnderlaySI | None:
         zone = self._active_underlay_zone()
         if zone is None:
@@ -921,7 +924,11 @@ class CoolNetMainWindow(ttk.Frame):
         clamped_opacity = max(0.05, min(1.0, opacity_val))
 
         try:
-            info = probe_underlay_image_size(image_path)
+            info = probe_underlay_image_size(
+                image_path,
+                pdf_page_index=pdf_page_index,
+                pdf_render_dpi=pdf_render_dpi,
+            )
         except (FileNotFoundError, ValueError, OSError) as exc:
             self._set_status(to_ascii_pl(f"Blad wczytywania podkladu: {exc}"))
             return None
@@ -934,6 +941,8 @@ class CoolNetMainWindow(ttk.Frame):
             opacity=clamped_opacity,
             visible=True,
             locked=True,
+            pdf_page_index=pdf_page_index,
+            pdf_render_dpi=pdf_render_dpi,
         )
         self._session.apply_zone_edit(
             zone.zone_id,
@@ -1012,15 +1021,36 @@ class CoolNetMainWindow(ttk.Frame):
     def _on_load_underlay_dialog(self) -> None:
         selected = filedialog.askopenfilename(
             parent=self,
-            title="Wybierz podklad PNG/JPG",
+            title="Wybierz podklad PDF/PNG/JPG",
             filetypes=[
-                ("Obrazy PNG/JPG", "*.png *.jpg *.jpeg"),
+                ("Podklady (*.pdf *.png *.jpg *.jpeg)", "*.pdf *.png *.jpg *.jpeg"),
+                ("PDF (*.pdf)", "*.pdf"),
+                ("Obrazy (*.png *.jpg *.jpeg)", "*.png *.jpg *.jpeg"),
                 ("Wszystkie pliki", "*.*"),
             ],
         )
         if not selected:
             return
-        self.load_zone_underlay(selected)
+        page_index = 0
+        if Path(selected).suffix.lower() == ".pdf":
+            try:
+                page_count = get_pdf_page_count(selected)
+            except (FileNotFoundError, ValueError, OSError) as exc:
+                self._set_status(to_ascii_pl(f"Blad wczytywania podkladu: {exc}"))
+                return
+            if page_count > 1:
+                chosen = simpledialog.askinteger(
+                    "Strona PDF",
+                    f"Wybierz numer strony (1-{page_count}):",
+                    minvalue=1,
+                    maxvalue=page_count,
+                    initialvalue=1,
+                    parent=self,
+                )
+                if chosen is None:
+                    return
+                page_index = chosen - 1
+        self.load_zone_underlay(selected, pdf_page_index=page_index)
 
     def _on_toggle_underlay_visibility(self) -> None:
         self.toggle_zone_underlay_visibility()

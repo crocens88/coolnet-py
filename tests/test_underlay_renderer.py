@@ -8,8 +8,10 @@ from coolnet.project.models import CanvasPoint2D
 from coolnet.ui.canvas_geometry import Camera2D
 from coolnet.ui.underlay_geometry import UnderlaySpec2D
 from coolnet.ui.underlay_renderer import (
+    MAX_PDF_RENDER_DIM_PX,
     UnderlayCanvasRenderer,
     UnderlayRenderStatus,
+    get_pdf_page_count,
     probe_underlay_image_size,
 )
 
@@ -327,3 +329,133 @@ def test_render_to_canvas_integration_and_gc_reference(tmp_path: Path) -> None:
         assert len(canvas.find_withtag("underlay")) == 0
     finally:
         root.destroy()
+
+
+def _save_two_page_pdf(path: Path) -> Path:
+    img1 = Image.new("RGB", (144, 72), color=(220, 30, 30))
+    img2 = Image.new("RGB", (72, 144), color=(30, 60, 220))
+    img1.save(path, "PDF", resolution=72.0, save_all=True, append_images=[img2])
+    return path
+
+
+def test_pdf_probe_and_page_count(tmp_path: Path) -> None:
+    pdf_path = _save_two_page_pdf(tmp_path / "arkusz_2str.pdf")
+    assert get_pdf_page_count(pdf_path) == 2
+
+    info_p0 = probe_underlay_image_size(pdf_path, pdf_page_index=0, pdf_render_dpi=72.0)
+    info_p1 = probe_underlay_image_size(pdf_path, pdf_page_index=1, pdf_render_dpi=72.0)
+
+    assert info_p0.page_count == 2
+    assert info_p1.page_count == 2
+    assert info_p0.width_px > info_p0.height_px
+    assert info_p1.height_px > info_p1.width_px
+    assert (info_p0.width_px, info_p0.height_px) != (info_p1.width_px, info_p1.height_px)
+
+    with pytest.raises(ValueError):
+        probe_underlay_image_size(pdf_path, pdf_page_index=5, pdf_render_dpi=72.0)
+
+
+def test_pdf_render_frame_distinguishes_pages_and_respects_opacity(tmp_path: Path) -> None:
+    pdf_path = _save_two_page_pdf(tmp_path / "plan_kolory.pdf")
+    info_p0 = probe_underlay_image_size(pdf_path, pdf_page_index=0, pdf_render_dpi=72.0)
+    info_p1 = probe_underlay_image_size(pdf_path, pdf_page_index=1, pdf_render_dpi=72.0)
+
+    renderer = UnderlayCanvasRenderer()
+    spec_p0 = UnderlaySpec2D(
+        image_path=str(pdf_path),
+        image_width_px=info_p0.width_px,
+        image_height_px=info_p0.height_px,
+        opacity=0.5,
+        visible=True,
+        pdf_page_index=0,
+        pdf_render_dpi=72.0,
+    )
+    spec_p1 = UnderlaySpec2D(
+        image_path=str(pdf_path),
+        image_width_px=info_p1.width_px,
+        image_height_px=info_p1.height_px,
+        opacity=0.5,
+        visible=True,
+        pdf_page_index=1,
+        pdf_render_dpi=72.0,
+    )
+
+    frame_p0 = renderer.render_frame(
+        Camera2D(),
+        spec_p0,
+        viewport_width_px=300.0,
+        viewport_height_px=300.0,
+    )
+    frame_p1 = renderer.render_frame(
+        Camera2D(),
+        spec_p1,
+        viewport_width_px=300.0,
+        viewport_height_px=300.0,
+    )
+
+    assert frame_p0.status == UnderlayRenderStatus.RENDERED
+    assert frame_p1.status == UnderlayRenderStatus.RENDERED
+    assert frame_p0.rgba_image is not None
+    assert frame_p1.rgba_image is not None
+
+    img0 = frame_p0.rgba_image
+    img1 = frame_p1.rgba_image
+    px0 = img0.getpixel((img0.width // 2, img0.height // 2))
+    px1 = img1.getpixel((img1.width // 2, img1.height // 2))
+    assert px0[0] > px0[2]
+    assert px1[2] > px1[0]
+    assert 120 <= px0[3] <= 135
+    assert 120 <= px1[3] <= 135
+
+
+def test_pdf_max_render_dim_px_fuse(tmp_path: Path) -> None:
+    large_pdf = tmp_path / "arkusz_duzy.pdf"
+    img = Image.new("RGB", (1200, 600), color=(90, 140, 190))
+    img.save(large_pdf, "PDF", resolution=72.0)
+
+    info = probe_underlay_image_size(large_pdf, pdf_page_index=0, pdf_render_dpi=600.0)
+    assert info.width_px <= MAX_PDF_RENDER_DIM_PX
+    assert info.height_px <= MAX_PDF_RENDER_DIM_PX
+    assert max(info.width_px, info.height_px) == MAX_PDF_RENDER_DIM_PX
+
+    renderer = UnderlayCanvasRenderer()
+    spec = UnderlaySpec2D(
+        image_path=str(large_pdf),
+        image_width_px=info.width_px,
+        image_height_px=info.height_px,
+        opacity=1.0,
+        visible=True,
+        pdf_page_index=0,
+        pdf_render_dpi=600.0,
+    )
+    frame = renderer.render_frame(
+        Camera2D(),
+        spec,
+        viewport_width_px=400.0,
+        viewport_height_px=300.0,
+    )
+    assert frame.status == UnderlayRenderStatus.RENDERED
+    assert frame.rgba_image is not None
+
+
+def test_pdf_corrupt_file_returns_load_error(tmp_path: Path) -> None:
+    bad_pdf = tmp_path / "uszkodzony.pdf"
+    bad_pdf.write_bytes(b"NOT_A_VALID_PDF_CONTENT_12345")
+
+    renderer = UnderlayCanvasRenderer()
+    spec = UnderlaySpec2D(
+        image_path=str(bad_pdf),
+        image_width_px=200,
+        image_height_px=150,
+        visible=True,
+        pdf_page_index=0,
+        pdf_render_dpi=150.0,
+    )
+    frame = renderer.render_frame(
+        Camera2D(),
+        spec,
+        viewport_width_px=300.0,
+        viewport_height_px=200.0,
+    )
+    assert frame.status == UnderlayRenderStatus.LOAD_ERROR
+    assert frame.message_ascii_pl != ""
