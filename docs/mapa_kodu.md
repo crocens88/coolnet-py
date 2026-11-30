@@ -69,7 +69,7 @@
 - src/coolnet/ui/underlay_renderer.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 58 plikow
+- tests/: 59 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -829,7 +829,7 @@ def sync_edge_elbows_to_bends(zone: ProjectZoneSI, edge_id: str, elbow_snapshot:
 def auto_layout_zone_tree(zone: ProjectZoneSI, *, layer_spacing: float=DEFAULT_LAYOUT_LAYER_SPACING, branch_spacing: float=DEFAULT_LAYOUT_BRANCH_SPACING, grid_step: float=DEFAULT_GRID_STEP, origin: CanvasPoint2D=_DEFAULT_LAYOUT_ORIGIN, only_missing_positions: bool=False) -> ProjectZoneSI
 
 ### src/coolnet/ui/main_window.py
-int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_sizing, coolnet.core.validation, coolnet.project.models, coolnet.project.runner, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.graph_editing, coolnet.ui.module_panels, coolnet.ui.quick_pipe_calc, coolnet.ui.schematic_canvas_v2, coolnet.ui.schematic_panels_v2, coolnet.ui.session_controller, coolnet.ui.unit_presenter
+int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_sizing, coolnet.core.validation, coolnet.project.models, coolnet.project.runner, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.graph_editing, coolnet.ui.module_panels, coolnet.ui.quick_pipe_calc, coolnet.ui.schematic_canvas_v2, coolnet.ui.schematic_panels_v2, coolnet.ui.session_controller, coolnet.ui.underlay_renderer, coolnet.ui.unit_presenter
 DEFAULT_WINDOW_TITLE: Final[str] = 'CoolNet-Py'
 DEFAULT_WINDOW_GEOMETRY: Final[str] = '1280x800'
 SNAPSHOT_POLL_INTERVAL_MS: Final[int] = 50
@@ -840,6 +840,7 @@ TEMP_UNIT_CHOICES: Final[tuple[str, ...]] = ('°C', 'K')
 TEMP_DELTA_UNIT_CHOICES: Final[tuple[str, ...]] = ('K', '°C')
 LENGTH_UNIT_CHOICES: Final[tuple[str, ...]] = ('m', 'mm')
 MASS_FLOW_UNIT_CHOICES: Final[tuple[str, ...]] = ('kg/h', 'kg/s', 'g/s')
+UNDERLAY_OPACITY_CHOICES: Final[tuple[str, ...]] = ('10%', '20%', '30%', '40%', '50%', '55%', '60%', '70%', '80%', '90%', '100%')
 class MainWindowError(ValueError)
 class CoolNetMainWindow(ttk.Frame)
   def __init__(self, master: tk.Misc, *, session: ProjectSessionController | None=None, catalog_repo: CatalogRepository | None=None, autosave_interval_ms: int=DEFAULT_AUTOSAVE_TIMER_MS, enable_background_timers: bool=True) -> None
@@ -869,6 +870,10 @@ class CoolNetMainWindow(ttk.Frame)
   def switch_module(self, module_key: str) -> None
   def open_units_preferences_dialog(self) -> tk.Toplevel
   def refresh_all_views(self) -> None
+  def load_zone_underlay(self, image_path: Path | str, *, opacity: float=0.55) -> ProjectUnderlaySI | None
+  def toggle_zone_underlay_visibility(self, visible: bool | None=None) -> bool
+  def set_zone_underlay_opacity(self, opacity: float) -> bool
+  def remove_zone_underlay(self) -> bool
   def select_zone(self, zone_id: str) -> None
   def set_display_preferences(self, new_prefs: DisplayPreferencesSI) -> None
   def set_inspector_field_text(self, field_name: str, new_text: str) -> None
@@ -943,12 +948,14 @@ def verify_roundtrip_forward_backward(form: GuiCalculationInput, repo: CatalogRe
 def compare_material_pipes(form: GuiCalculationInput, material_id: str, repo: CatalogRepository | None=None) -> tuple[PipeComparisonRow, ...]
 
 ### src/coolnet/ui/schematic_canvas_v2.py
-int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.refrigeration_diag, coolnet.project.models, coolnet.ui.canvas_geometry, coolnet.ui.canvas_widget, coolnet.ui.graph_editing, coolnet.ui.session_controller, coolnet.ui.unit_presenter, coolnet.ui.workbench_helpers
+int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.refrigeration_diag, coolnet.project.models, coolnet.ui.canvas_geometry, coolnet.ui.canvas_widget, coolnet.ui.graph_editing, coolnet.ui.session_controller, coolnet.ui.underlay_geometry, coolnet.ui.underlay_renderer, coolnet.ui.unit_presenter, coolnet.ui.workbench_helpers
 class SchematicCanvasV2Error(ValueError)
 class ColorSchemeMode(StrEnum): DIAGNOSTIC='diagnostic', ZONE='zone'
 class EditorToolMode(StrEnum): SELECT='select', PLACE_NODE='place_node', DRAW_EDGE='draw_edge'
 class SchematicCanvasV2(ttk.Frame)
   def __init__(self, master: tk.Misc, session: ProjectSessionController, catalog_repo: CatalogRepository, *, width: int=800, height: int=560, grid_step: float=DEFAULT_GRID_STEP, snap_to_grid: bool=True, show_grid: bool=True, on_selection_changed: Callable[[SessionSelectionState], None] | None=None, on_project_mutated: Callable[[], None] | None=None, on_open_in_quick_pipe: Callable[[str], None] | None=None, on_open_in_fittings: Callable[[str], None] | None=None, on_status_message: Callable[[str], None] | None=None) -> None
+  @property def last_underlay_frame(self) -> RenderedUnderlayFrame | None
+  def destroy(self) -> None
   @property def canvas(self) -> tk.Canvas
   @property def camera(self) -> Camera2D
   @property def tool_mode(self) -> EditorToolMode

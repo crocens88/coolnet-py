@@ -62,11 +62,14 @@
 | 2026-11-30 14:38 | A4.2_underlay_renderer_src | GUI-Dev | Sredni | default | 0 | 262 | 1987 | - | OK | src\coolnet\ui\underlay_renderer.py | Dwutakt 1/2 src |
 | 2026-11-30 14:39 | A4.2_underlay_renderer_tests | GUI-Dev | Sredni | default | 0 | 580 | 4793 | - | FAIL | src\coolnet\ui\underlay_renderer.py; tests\test_underlay_renderer.py | Dwutakt 2/2 tests |
 | 2026-11-30 14:39 | A4.2_underlay_renderer_tests | GUI-Dev | Sredni | default | 1 | 591 | 4944 | - | OK | src\coolnet\ui\underlay_renderer.py; tests\test_underlay_renderer.py | Poprawka skali kamery w tescie bufora |
+| 2026-11-30 14:46 | A4.3_underlay_ui_integration | GUI-Dev | Sredni | default | 0 | 3480 | 33058 | - | FAIL | src\coolnet\ui\schematic_canvas_v2.py; src\coolnet\ui\main_window.py; tests\test_underlay_ui_integration.py | 1. strzal |
+| 2026-11-30 14:47 | A4.3_underlay_ui_integration | GUI-Dev | Sredni | default | 0 | 3480 | 33058 | - | FAIL | src\coolnet\ui\schematic_canvas_v2.py; src\coolnet\ui\main_window.py; tests\test_underlay_ui_integration.py | weryfikacja pytest z poprawna nazwa pliku testu schematic v2 |
+| 2026-11-30 14:48 | A4.3_underlay_ui_integration | GUI-Dev | Sredni | default | 1 | 157 | 1396 | - | OK | tests\test_underlay_ui_integration.py | poprawka teardown win.destroy() |
 
 ## Podsumowanie wedlug modelu
 
 | Model | Sesje | Poprawki | Linie_kodu | Suma_tok_est | Srednio_tok | Sr_myslenie_s |
 |---|---:|---:|---:|---:|---:|---:|
-| Sredni | 44 | 49 | 117461 | 1160195 | 26368 | - |
+| Sredni | 47 | 50 | 124578 | 1227707 | 26121 | - |
 | Carbon | 13 | 25 | 18955 | 187662 | 14436 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |

@@ -21,6 +21,7 @@ from coolnet.project.models import (
     CanvasPoint2D,
     ProjectEdgeSI,
     ProjectNodeSI,
+    ProjectUnderlaySI,
     ProjectZoneSI,
     upsert_zone_edge,
     upsert_zone_node,
@@ -51,6 +52,12 @@ from coolnet.ui.graph_editing import (
     split_edge_with_node,
 )
 from coolnet.ui.session_controller import ProjectSessionController, SessionSelectionState
+from coolnet.ui.underlay_geometry import UnderlaySpec2D
+from coolnet.ui.underlay_renderer import (
+    RenderedUnderlayFrame,
+    UnderlayCanvasRenderer,
+    UnderlayRenderStatus,
+)
 from coolnet.ui.unit_presenter import ZonePresentationView
 from coolnet.ui.workbench_helpers import (
     QuickFixSuggestion,
@@ -181,6 +188,20 @@ def _sel_edge_ids(sel: SessionSelectionState) -> tuple[str, ...]:
     return tuple(sel.selected_edge_ids)
 
 
+def _underlay_to_spec(underlay: ProjectUnderlaySI) -> UnderlaySpec2D:
+    return UnderlaySpec2D(
+        image_path=underlay.image_path,
+        image_width_px=underlay.image_width_px,
+        image_height_px=underlay.image_height_px,
+        origin_world=underlay.origin_world,
+        world_units_per_image_px=underlay.world_units_per_image_px,
+        meters_per_world_unit=underlay.meters_per_world_unit,
+        opacity=underlay.opacity,
+        visible=underlay.visible,
+        locked=underlay.locked,
+    )
+
+
 class SchematicCanvasV2(ttk.Frame):
     """Plotno CAD v2 z rurami skosnymi, symbolami chlodniczymi 2D i menu PPM."""
 
@@ -227,6 +248,10 @@ class SchematicCanvasV2(ttk.Frame):
         self._active_tooltip_text: str | None = None
         self._space_pressed = False
 
+        self._underlay_renderer = UnderlayCanvasRenderer()
+        self._last_underlay_frame: RenderedUnderlayFrame | None = None
+        self._last_underlay_error_key: tuple[str, str] | None = None
+
         self._fallback_positions: dict[str, CanvasPoint2D] = {}
         self._label_offsets: dict[str, CanvasPoint2D] = {}
         self._rendered_label_rects: dict[str, CanvasRect2D] = {}
@@ -262,6 +287,16 @@ class SchematicCanvasV2(ttk.Frame):
             self.fit_to_zone()
         else:
             self.redraw()
+
+    @property
+    def last_underlay_frame(self) -> RenderedUnderlayFrame | None:
+        return self._last_underlay_frame
+
+    def destroy(self) -> None:
+        # FIX: release PhotoImage reference held by underlay renderer before Tk teardown
+        self._underlay_renderer.invalidate()
+        self._last_underlay_frame = None
+        super().destroy()
 
     @property
     def canvas(self) -> tk.Canvas:
@@ -944,11 +979,14 @@ class SchematicCanvasV2(ttk.Frame):
         self._canvas.delete("all")
         self._rendered_label_rects.clear()
         vw, vh = self._viewport_size()
+        zone = self._get_active_zone()
+        self._render_zone_underlay(zone, vw, vh)
+
         if self._show_grid:
             self._draw_grid(vw, vh)
 
-        zone = self._get_active_zone()
         if zone is None:
+            self._lower_underlay_if_rendered()
             return
         view = self._session.build_zone_presentation_view(zone.zone_id)
         sel = self._session.selection
@@ -991,6 +1029,55 @@ class SchematicCanvasV2(ttk.Frame):
                     dash=(5, 3),
                     tags=("draw_edge_preview",),
                 )
+
+        self._lower_underlay_if_rendered()
+
+    def _render_zone_underlay(
+        self,
+        zone: ProjectZoneSI | None,
+        vw: float,
+        vh: float,
+    ) -> None:
+        if zone is None or zone.underlay is None:
+            self._underlay_renderer.invalidate()
+            self._last_underlay_frame = None
+            self._last_underlay_error_key = None
+            return
+
+        base_dir = (
+            self._session.project_path.parent
+            if self._session.project_path is not None
+            else None
+        )
+        spec = _underlay_to_spec(zone.underlay)
+        frame = self._underlay_renderer.render_to_canvas(
+            self._canvas,
+            self._camera,
+            spec,
+            max(1, int(round(vw))),
+            max(1, int(round(vh))),
+            base_dir=base_dir,
+            tag="underlay",
+        )
+        self._last_underlay_frame = frame
+        if frame.status in (
+            UnderlayRenderStatus.MISSING_FILE,
+            UnderlayRenderStatus.LOAD_ERROR,
+        ):
+            err_key = (zone.underlay.image_path, frame.message_ascii_pl)
+            if err_key != self._last_underlay_error_key:
+                self._last_underlay_error_key = err_key
+                if self._on_status_message is not None and frame.message_ascii_pl:
+                    self._on_status_message(frame.message_ascii_pl)
+        else:
+            self._last_underlay_error_key = None
+
+    def _lower_underlay_if_rendered(self) -> None:
+        if (
+            self._last_underlay_frame is not None
+            and self._last_underlay_frame.status == UnderlayRenderStatus.RENDERED
+        ):
+            self._canvas.tag_lower("underlay")
 
     def _draw_grid(self, vw: float, vh: float) -> None:
         scale = self._camera.scale

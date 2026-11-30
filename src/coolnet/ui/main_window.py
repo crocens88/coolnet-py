@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import math
 import sys
 import threading
 import tkinter as tk
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Final
@@ -15,6 +17,7 @@ from coolnet.core.validation import ValidationSeverity
 from coolnet.project.models import (
     CoolNetProjectSI,
     DisplayPreferencesSI,
+    ProjectUnderlaySI,
     ProjectZoneSI,
 )
 from coolnet.project.runner import auto_size_project_zone_si
@@ -57,6 +60,10 @@ from coolnet.ui.session_controller import (
     SessionSelectionState,
     inspect_project_recovery,
 )
+from coolnet.ui.underlay_renderer import (
+    UnderlayRenderStatus,
+    probe_underlay_image_size,
+)
 from coolnet.ui.unit_presenter import (
     InspectorFieldBuffer,
     UnitPresenterError,
@@ -79,6 +86,19 @@ TEMP_UNIT_CHOICES: Final[tuple[str, ...]] = ("°C", "K")
 TEMP_DELTA_UNIT_CHOICES: Final[tuple[str, ...]] = ("K", "°C")
 LENGTH_UNIT_CHOICES: Final[tuple[str, ...]] = ("m", "mm")
 MASS_FLOW_UNIT_CHOICES: Final[tuple[str, ...]] = ("kg/h", "kg/s", "g/s")
+UNDERLAY_OPACITY_CHOICES: Final[tuple[str, ...]] = (
+    "10%",
+    "20%",
+    "30%",
+    "40%",
+    "50%",
+    "55%",
+    "60%",
+    "70%",
+    "80%",
+    "90%",
+    "100%",
+)
 
 _MODULE_LABELS: Final[dict[str, str]] = {
     "start": "Start",
@@ -543,6 +563,45 @@ class CoolNetMainWindow(ttk.Frame):
             command=self._on_color_scheme_changed,
         ).pack(side=tk.LEFT, padx=2)
 
+        underlay_bar = ttk.Frame(parent, padding=(4, 0, 4, 4))
+        underlay_bar.pack(side=tk.TOP, fill=tk.X)
+
+        self._underlay_load_btn = ttk.Button(
+            underlay_bar,
+            text="Podklad PNG/JPG",
+            command=self._on_load_underlay_dialog,
+        )
+        self._underlay_load_btn.pack(side=tk.LEFT, padx=(0, 4))
+
+        self._underlay_toggle_btn = ttk.Button(
+            underlay_bar,
+            text="Pokaz/Ukryj",
+            command=self._on_toggle_underlay_visibility,
+        )
+        self._underlay_toggle_btn.pack(side=tk.LEFT, padx=2)
+
+        ttk.Label(underlay_bar, text="Krycie:").pack(side=tk.LEFT, padx=(8, 4))
+        self._underlay_opacity_var = tk.StringVar(value="55%")
+        self._underlay_opacity_combo = ttk.Combobox(
+            underlay_bar,
+            textvariable=self._underlay_opacity_var,
+            values=UNDERLAY_OPACITY_CHOICES,
+            state="disabled",
+            width=6,
+        )
+        self._underlay_opacity_combo.pack(side=tk.LEFT, padx=2)
+        self._underlay_opacity_combo.bind(
+            "<<ComboboxSelected>>",
+            self._on_underlay_opacity_selected,
+        )
+
+        self._underlay_remove_btn = ttk.Button(
+            underlay_bar,
+            text="Usun podklad",
+            command=self._on_remove_underlay,
+        )
+        self._underlay_remove_btn.pack(side=tk.LEFT, padx=(6, 2))
+
         vertical_pane = ttk.PanedWindow(parent, orient=tk.VERTICAL)
         vertical_pane.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
@@ -786,10 +845,196 @@ class CoolNetMainWindow(ttk.Frame):
         )
         self._diagnostic_entries = snap.diagnostic_entries
 
+        self._sync_underlay_controls()
         self._bottom_tables_panel.refresh()
         if include_inspector:
             self._inspector_panel.refresh()
         self._refresh_status_from_snapshot(snap)
+        frame = self._canvas_widget.last_underlay_frame
+        if (
+            frame is not None
+            and frame.status in (
+                UnderlayRenderStatus.MISSING_FILE,
+                UnderlayRenderStatus.LOAD_ERROR,
+            )
+            and frame.message_ascii_pl
+        ):
+            self._set_status(frame.message_ascii_pl)
+
+    def _active_underlay_zone(self) -> ProjectZoneSI | None:
+        zone_id = self._session.active_zone_id
+        if zone_id is None:
+            return None
+        for zone in self._session.project.zones:
+            if zone.zone_id == zone_id:
+                return zone
+        return None
+
+    def _resolve_stored_underlay_path(self, image_path: Path | str) -> str:
+        raw_path = Path(image_path)
+        if self._session.project_path is not None:
+            base_dir = self._session.project_path.parent.resolve()
+            try:
+                resolved = raw_path.resolve()
+                return resolved.relative_to(base_dir).as_posix()
+            except (ValueError, OSError):
+                pass
+        return str(image_path)
+
+    def _sync_underlay_controls(self) -> None:
+        zone = self._active_underlay_zone()
+        has_zone = zone is not None
+        has_underlay = zone is not None and zone.underlay is not None
+        self._underlay_load_btn.configure(state="normal" if has_zone else "disabled")
+        self._underlay_toggle_btn.configure(
+            state="normal" if has_underlay else "disabled"
+        )
+        self._underlay_remove_btn.configure(
+            state="normal" if has_underlay else "disabled"
+        )
+        self._underlay_opacity_combo.configure(
+            state="readonly" if has_underlay else "disabled"
+        )
+        if has_underlay and zone is not None and zone.underlay is not None:
+            pct = int(round(zone.underlay.opacity * 100.0))
+            self._underlay_opacity_var.set(f"{pct}%")
+        else:
+            self._underlay_opacity_var.set("55%")
+
+    def load_zone_underlay(
+        self,
+        image_path: Path | str,
+        *,
+        opacity: float = 0.55,
+    ) -> ProjectUnderlaySI | None:
+        zone = self._active_underlay_zone()
+        if zone is None:
+            self._set_status("Brak aktywnej strefy do wczytania podkladu.")
+            return None
+        if isinstance(opacity, bool) or not isinstance(opacity, (int, float)):
+            self._set_status("Niepoprawne krycie podkladu.")
+            return None
+        opacity_val = float(opacity)
+        if not math.isfinite(opacity_val):
+            self._set_status("Niepoprawne krycie podkladu.")
+            return None
+        clamped_opacity = max(0.05, min(1.0, opacity_val))
+
+        try:
+            info = probe_underlay_image_size(image_path)
+        except (FileNotFoundError, ValueError, OSError) as exc:
+            self._set_status(to_ascii_pl(f"Blad wczytywania podkladu: {exc}"))
+            return None
+
+        stored_path = self._resolve_stored_underlay_path(image_path)
+        underlay = ProjectUnderlaySI(
+            image_path=stored_path,
+            image_width_px=info.width_px,
+            image_height_px=info.height_px,
+            opacity=clamped_opacity,
+            visible=True,
+            locked=True,
+        )
+        self._session.apply_zone_edit(
+            zone.zone_id,
+            lambda z: replace(z, underlay=underlay),
+            "Wczytaj podklad",
+        )
+        self.refresh_all_views()
+        frame = self._canvas_widget.last_underlay_frame
+        if frame is None or frame.status not in (
+            UnderlayRenderStatus.MISSING_FILE,
+            UnderlayRenderStatus.LOAD_ERROR,
+        ):
+            self._set_status(
+                f"Wczytano podklad ({info.width_px}x{info.height_px} px)."
+            )
+        return underlay
+
+    def toggle_zone_underlay_visibility(self, visible: bool | None = None) -> bool:
+        zone = self._active_underlay_zone()
+        if zone is None or zone.underlay is None:
+            return False
+        new_visible = (
+            not zone.underlay.visible if visible is None else bool(visible)
+        )
+        self._session.apply_zone_edit(
+            zone.zone_id,
+            lambda z: (
+                replace(z, underlay=replace(z.underlay, visible=new_visible))
+                if z.underlay is not None
+                else z
+            ),
+            "Widocznosc podkladu",
+        )
+        self.refresh_all_views()
+        self._set_status(
+            "Podklad widoczny." if new_visible else "Podklad ukryty."
+        )
+        return True
+
+    def set_zone_underlay_opacity(self, opacity: float) -> bool:
+        zone = self._active_underlay_zone()
+        if zone is None or zone.underlay is None:
+            return False
+        if isinstance(opacity, bool) or not isinstance(opacity, (int, float)):
+            return False
+        val = float(opacity)
+        if not math.isfinite(val):
+            return False
+        clamped = max(0.05, min(1.0, val))
+        self._session.apply_zone_edit(
+            zone.zone_id,
+            lambda z: (
+                replace(z, underlay=replace(z.underlay, opacity=clamped))
+                if z.underlay is not None
+                else z
+            ),
+            "Krycie podkladu",
+        )
+        self.refresh_all_views()
+        self._set_status(f"Krycie podkladu: {int(round(clamped * 100.0))}%.")
+        return True
+
+    def remove_zone_underlay(self) -> bool:
+        zone = self._active_underlay_zone()
+        if zone is None or zone.underlay is None:
+            return False
+        self._session.apply_zone_edit(
+            zone.zone_id,
+            lambda z: replace(z, underlay=None),
+            "Usun podklad",
+        )
+        self.refresh_all_views()
+        self._set_status("Usunieto podklad.")
+        return True
+
+    def _on_load_underlay_dialog(self) -> None:
+        selected = filedialog.askopenfilename(
+            parent=self,
+            title="Wybierz podklad PNG/JPG",
+            filetypes=[
+                ("Obrazy PNG/JPG", "*.png *.jpg *.jpeg"),
+                ("Wszystkie pliki", "*.*"),
+            ],
+        )
+        if not selected:
+            return
+        self.load_zone_underlay(selected)
+
+    def _on_toggle_underlay_visibility(self) -> None:
+        self.toggle_zone_underlay_visibility()
+
+    def _on_underlay_opacity_selected(self, _event: object = None) -> None:
+        raw = self._underlay_opacity_var.get().strip().rstrip("%")
+        try:
+            pct = float(raw)
+        except ValueError:
+            return
+        self.set_zone_underlay_opacity(pct / 100.0)
+
+    def _on_remove_underlay(self) -> None:
+        self.remove_zone_underlay()
 
     def _sync_zone_selector(
         self,
