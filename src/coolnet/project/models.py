@@ -129,6 +129,66 @@ class CanvasPoint2D:
             raise ProjectModelError(issues)
 
 
+@dataclass(frozen=True)
+class ProjectUnderlaySI:
+    image_path: str
+    image_width_px: int
+    image_height_px: int
+    origin_world: CanvasPoint2D = CanvasPoint2D(0.0, 0.0)
+    world_units_per_image_px: float = 1.0
+    meters_per_world_unit: float | None = None
+    opacity: float = 0.55
+    visible: bool = True
+    locked: bool = True
+
+    def __post_init__(self) -> None:
+        validate_project_underlay_si(self)
+
+
+def validate_project_underlay_si(underlay: ProjectUnderlaySI) -> None:
+    issues: list[ValidationIssue] = []
+    if not isinstance(underlay, ProjectUnderlaySI):
+        raise ProjectModelError(
+            [_issue("INVALID_UNDERLAY", "underlay", "Expected ProjectUnderlaySI.")]
+        )
+    _req_str(underlay.image_path, "image_path", issues)
+    if not _is_int(underlay.image_width_px) or underlay.image_width_px <= 0:
+        issues.append(
+            _issue("INVALID_WIDTH_PX", "image_width_px", "Expected positive integer.")
+        )
+    if not _is_int(underlay.image_height_px) or underlay.image_height_px <= 0:
+        issues.append(
+            _issue("INVALID_HEIGHT_PX", "image_height_px", "Expected positive integer.")
+        )
+    if not isinstance(underlay.origin_world, CanvasPoint2D):
+        issues.append(
+            _issue("INVALID_ORIGIN_WORLD", "origin_world", "Expected CanvasPoint2D.")
+        )
+    else:
+        _req_real(underlay.origin_world.x, "origin_world.x", issues)
+        _req_real(underlay.origin_world.y, "origin_world.y", issues)
+    _req_real(
+        underlay.world_units_per_image_px,
+        "world_units_per_image_px",
+        issues,
+        gt=0.0,
+    )
+    if underlay.meters_per_world_unit is not None:
+        _req_real(
+            underlay.meters_per_world_unit,
+            "meters_per_world_unit",
+            issues,
+            gt=0.0,
+        )
+    _req_real(underlay.opacity, "opacity", issues, ge=0.05, le=1.0)
+    if not isinstance(underlay.visible, bool):
+        issues.append(_issue("INVALID_BOOL", "visible", "Expected bool."))
+    if not isinstance(underlay.locked, bool):
+        issues.append(_issue("INVALID_BOOL", "locked", "Expected bool."))
+    if issues:
+        raise ProjectModelError(issues)
+
+
 @dataclass(frozen=True, slots=True)
 class DisplayPreferencesSI:
     """Preferencje jednostek prezentacji oraz ciśnienie atmosferyczne projektu w SI."""
@@ -416,6 +476,7 @@ class ProjectZoneSI:
     edges: tuple[ProjectEdgeSI, ...] = ()
     calculation: ZoneCalculationConfigSI = ZoneCalculationConfigSI()
     engineering: ZoneEngineeringParamsSI | None = None
+    underlay: ProjectUnderlaySI | None = None
 
     def __post_init__(self) -> None:
         validate_zone_document_si(self)
@@ -578,6 +639,16 @@ def validate_zone_document_si(zone: ProjectZoneSI) -> None:
                 issues.append(
                     _issue("DANGLING_LEAF_PRESSURE", "calculation.leaf_pressure_limits", lp.node_id)
                 )
+    if zone.underlay is not None:
+        if not isinstance(zone.underlay, ProjectUnderlaySI):
+            issues.append(_issue("INVALID_UNDERLAY", "underlay", "Expected ProjectUnderlaySI."))
+        else:
+            try:
+                validate_project_underlay_si(zone.underlay)
+            except ProjectModelError as exc:
+                for sub in exc.issues:
+                    sub_field = f"underlay.{sub.field}" if sub.field else "underlay"
+                    issues.append(_issue(sub.code, sub_field, sub.message))
     if issues:
         raise ProjectModelError(issues)
 

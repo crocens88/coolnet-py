@@ -47,11 +47,26 @@
 | 2026-11-30 05:54 | A2-QA-2b | Tester | Sredni | default | 2 | 2826 | 25266 | - | FAIL | src\coolnet\project\runner.py; src\coolnet\ui\main_window.py; tests\test_auto_sizing_gui_v2.py | Fix E501 in main_window.py and factory material ID cu_dhp in test_auto_sizing_gui_v2.py |
 | 2026-11-30 05:58 | A2-QA-2b | Tester | Sredni | default | 2 | 2862 | 25556 | - | OK | src\coolnet\project\runner.py; src\coolnet\ui\main_window.py; tests\test_auto_sizing_gui_v2.py | Use physically non-choked locked trunk pipe in auto-sizing tests and verify choked locked pipe error path |
 | 2026-11-30 09:21 | 2B_evaporator_power_sizing | Tester | Sredni | default | 1 | 3333 | 30343 | - | OK | src/coolnet/project/runner.py; src/coolnet/project/templates.py; src/coolnet/ui/workbench_helpers.py; tests/test_evaporator_power_sizing.py | Evaporator card priority over leaf_flows, template COOLING_POWER cards, palette default cards, E2E + Hypothesis tests |
+| 2026-11-30 12:30 | 2C_compliance_panel_part1 | GUI-Dev | Sredni | default | 0 | 803 | 8762 | - | FAIL | src\coolnet\ui\compliance_panel.py | Dwutakt Czesc 1/2 - src |
+| 2026-11-30 12:30 | 2C_compliance_panel_part1 | GUI-Dev | Sredni | default | 1 | 809 | 8894 | - | OK | src\coolnet\ui\compliance_panel.py | Dwutakt Czesc 1/2 - poprawka ruff |
+| 2026-11-30 12:34 | 2C_compliance_panel_part2 | GUI-Dev | Sredni | default | 0 | 252 | 2196 | - | FAIL | tests\test_compliance_panel.py | Dwutakt Czesc 2/2 - testy |
+| 2026-11-30 12:35 | 2C_compliance_panel_part2 | GUI-Dev | Carbon | default | 1 | 254 | 2224 | - | FAIL | tests\test_compliance_panel.py | Dwutakt Czesc 2/2 - poprawka importu i ruff |
+| 2026-11-30 12:35 | 2C_compliance_panel_part2 | GUI-Dev | Carbon | default | 2 | 242 | 2111 | - | FAIL | tests\test_compliance_panel.py | Dwutakt Czesc 2/2 - usuniecie active_zone_id z init sesji |
+| 2026-11-30 12:39 | 2C_compliance_panel_part2 | GUI-Dev | Carbon | default | 2 | 1032 | 10804 | - | FAIL | src\coolnet\ui\compliance_panel.py; tests\test_compliance_panel.py | Dwutakt Czesc 2/2 - synchronizacja pol CoordinatorSnapshot i compliance |
+| 2026-11-30 12:40 | 2C_compliance_panel_part2 | GUI-Dev | Carbon | default | 2 | 1037 | 10825 | - | OK | src\coolnet\ui\compliance_panel.py; tests\test_compliance_panel.py | Dwutakt Czesc 2/2 - finalna poprawka E501 i ped_fluid_group |
+| 2026-11-30 14:20 | A4.1 | Programista | Sredni | default | 0 | 3287 | 31969 | - | FAIL | src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\ui\calc_coordinator.py; tests\test_project_underlay.py | ProjectUnderlaySI v2 backward-compat persistence and physics signature invariance |
+| 2026-11-30 14:21 | A4.1 | Programista | Sredni | default | 1 | 3296 | 31985 | - | FAIL | src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\ui\calc_coordinator.py; tests\test_project_underlay.py | Fix E501 in test_project_underlay.py and resolve calc_coordinator test path |
+| 2026-11-30 14:22 | A4.1 | Programista | Sredni | default | 2 | 3303 | 32060 | - | FAIL | src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\ui\calc_coordinator.py; tests\test_project_underlay.py | Construct CoolNetProjectSI via ProjectMetadataSI in test_project_underlay.py |
+| 2026-11-30 14:23 | A4.1 | Programista | Sredni | default | 2 | 3308 | 32060 | - | FAIL | src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\ui\calc_coordinator.py; tests\test_project_underlay.py | Use actual PipelineZone enum members in test_project_underlay.py |
+| 2026-11-30 14:24 | A4.1 | Programista | Sredni | default | 2 | 3307 | 32060 | - | OK | src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\ui\calc_coordinator.py; tests\test_project_underlay.py | Clean ruff I001 spacing in test_project_underlay.py |
+| 2026-11-30 14:38 | A4.2_underlay_renderer_src | GUI-Dev | Sredni | default | 0 | 262 | 1987 | - | OK | src\coolnet\ui\underlay_renderer.py | Dwutakt 1/2 src |
+| 2026-11-30 14:39 | A4.2_underlay_renderer_tests | GUI-Dev | Sredni | default | 0 | 580 | 4793 | - | FAIL | src\coolnet\ui\underlay_renderer.py; tests\test_underlay_renderer.py | Dwutakt 2/2 tests |
+| 2026-11-30 14:39 | A4.2_underlay_renderer_tests | GUI-Dev | Sredni | default | 1 | 591 | 4944 | - | OK | src\coolnet\ui\underlay_renderer.py; tests\test_underlay_renderer.py | Poprawka skali kamery w tescie bufora |
 
 ## Podsumowanie wedlug modelu
 
 | Model | Sesje | Poprawki | Linie_kodu | Suma_tok_est | Srednio_tok | Sr_myslenie_s |
 |---|---:|---:|---:|---:|---:|---:|
-| Sredni | 33 | 40 | 97663 | 968485 | 29348 | - |
-| Carbon | 9 | 18 | 16390 | 161698 | 17966 | - |
+| Sredni | 44 | 49 | 117461 | 1160195 | 26368 | - |
+| Carbon | 13 | 25 | 18955 | 187662 | 14436 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |

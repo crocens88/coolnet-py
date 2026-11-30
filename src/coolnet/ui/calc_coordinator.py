@@ -74,7 +74,12 @@ def zone_physics_signature(zone: ProjectZoneSI) -> ProjectZoneSI:
     normalized_edges = tuple(
         replace(edge, waypoints=(), label_offset=None) for edge in zone.edges
     )
-    return replace(zone, nodes=normalized_nodes, edges=normalized_edges)
+    return replace(
+        zone,
+        nodes=normalized_nodes,
+        edges=normalized_edges,
+        underlay=None,
+    )
 
 
 def _resolve_issue_target(

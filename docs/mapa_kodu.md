@@ -14,6 +14,7 @@
 - docs/zeszyt_*.md: 9 plikow
 - scripts/check.ps1
 - scripts/llm_log.ps1
+- scripts/skills_snap.ps1
 - tools/sync_map.py
 - src/coolnet/__init__.py
 - src/coolnet/catalog/__init__.py
@@ -55,6 +56,7 @@
 - src/coolnet/ui/calc_coordinator.py
 - src/coolnet/ui/canvas_geometry.py
 - src/coolnet/ui/canvas_widget.py
+- src/coolnet/ui/compliance_panel.py
 - src/coolnet/ui/engineering_cards.py
 - src/coolnet/ui/graph_editing.py
 - src/coolnet/ui/main_window.py
@@ -64,9 +66,10 @@
 - src/coolnet/ui/schematic_panels_v2.py
 - src/coolnet/ui/session_controller.py
 - src/coolnet/ui/underlay_geometry.py
+- src/coolnet/ui/underlay_renderer.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 55 plikow
+- tests/: 58 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -577,16 +580,18 @@ PROJECT_SCHEMA_VERSION: Final[int] = 2
 class ProjectModelError(ValueError)
   def __init__(self, issues: list[ValidationIssue] | tuple[ValidationIssue, ...]) -> None
 dataclass CanvasPoint2D: x: float, y: float
+dataclass ProjectUnderlaySI: image_path: str, image_width_px: int, image_height_px: int, origin_world: CanvasPoint2D = CanvasPoint2D(0.0, 0.0), world_units_per_image_px: float = 1.0, meters_per_world_unit: float | None = None, opacity: float = 0.55, visible: bool = True, locked: bool = True
 dataclass DisplayPreferencesSI: p_atm_pa: float = STANDARD_ATMOSPHERE_PA, pressure_unit: str = 'bar(a)', pressure_drop_unit: str = 'kPa', temperature_unit: str = '°C', temp_delta_unit: str = 'K', length_unit: str = 'm', diameter_unit: str = 'mm', mass_flow_unit: str = 'kg/h', power_unit: str = 'kW'
 dataclass ProjectMetadataSI: project_id: str, name: str, author: str = '', description: str = '', created_at_utc: str = '', updated_at_utc: str = ''
 dataclass ProjectNodeSI: node_id: str, role: NodeRole, label: str = '', elevation_m: float | None = None, canvas_pos: CanvasPoint2D | None = None, symbol_kind: str | None = None, engineering: NodeEngineeringParamsSI | None = None
 dataclass ProjectEdgeSI: edge_id: str, source_node_id: str, target_node_id: str, pipe: PipeSnapshotSI, length_m: float, elevation_change_m: float | None = None, fittings: tuple[InstalledFittingSI, ...] = (), area_changes: tuple[AreaChangeSpecSI, ...] = (), zeta_extra: float = 0.0, ambient_heat_w: float = 0.0, waypoints: tuple[CanvasPoint2D, ...] = (), label_offset: CanvasPoint2D | None = None, engineering: EdgeEngineeringParamsSI | None = None
 dataclass ZoneCalculationConfigSI: pressure_mode: NetworkPressureMode = NetworkPressureMode.CONVERGING_KNOWN_ROOT, root_pressure_pa: float | None = None, root_thermal: ThermalBoundarySpecSI | None = None, leaf_flows: tuple[LeafFlowBoundarySI, ...] = (), leaf_thermal_specs: tuple[LeafThermalBoundarySI, ...] = (), leaf_pressure_limits: tuple[LeafPressureLimitSI, ...] = (), root_check_mass_flow_kg_s: float | None = None, part_load_mode: PartLoadMode = PartLoadMode.PROPORTIONAL, zone_min_load_fraction: float = 1.0, auto_node_area_changes: bool = True, pressure_tol_pa: float = DEFAULT_NETWORK_PRESSURE_TOL_PA, enthalpy_tol_j_kg: float = DEFAULT_NETWORK_ENTHALPY_TOL_J_KG, max_iterations: int = DEFAULT_NETWORK_MAX_ITER, criteria_override: ZoneDesignCriteriaSI | None = None, zone_max_delta_t_sat_k: float | None = None
-dataclass ProjectZoneSI: zone_id: str, name: str, zone_type: PipelineZone, fluid_name: str | None = None, secondary_fluid: SecondaryFluidSpecSI | None = None, archetype_hint: TreeArchetype | None = None, nodes: tuple[ProjectNodeSI, ...] = (), edges: tuple[ProjectEdgeSI, ...] = (), calculation: ZoneCalculationConfigSI = ZoneCalculationConfigSI(), engineering: ZoneEngineeringParamsSI | None = None
+dataclass ProjectZoneSI: zone_id: str, name: str, zone_type: PipelineZone, fluid_name: str | None = None, secondary_fluid: SecondaryFluidSpecSI | None = None, archetype_hint: TreeArchetype | None = None, nodes: tuple[ProjectNodeSI, ...] = (), edges: tuple[ProjectEdgeSI, ...] = (), calculation: ZoneCalculationConfigSI = ZoneCalculationConfigSI(), engineering: ZoneEngineeringParamsSI | None = None, underlay: ProjectUnderlaySI | None = None
   def get_node(self, node_id: str) -> ProjectNodeSI
   def get_edge(self, edge_id: str) -> ProjectEdgeSI
 dataclass CoolNetProjectSI: metadata: ProjectMetadataSI, preferences: DisplayPreferencesSI = DisplayPreferencesSI(), zones: tuple[ProjectZoneSI, ...] = ()
   def get_zone(self, zone_id: str) -> ProjectZoneSI
+def validate_project_underlay_si(underlay: ProjectUnderlaySI) -> None
 def utc_now_iso() -> str
 def validate_zone_document_si(zone: ProjectZoneSI) -> None
 def validate_project_si(project: CoolNetProjectSI) -> None
@@ -778,6 +783,16 @@ class SchematicCanvasWidget(ttk.Frame)
   def redraw(self) -> None
   def destroy(self) -> None
 def compute_grid_render_plan(camera: Camera2D, viewport_width_px: float, viewport_height_px: float, *, base_grid_step: float=DEFAULT_GRID_STEP, min_pixel_spacing: float=MIN_GRID_PIXEL_SPACING) -> GridRenderPlan
+
+### src/coolnet/ui/compliance_panel.py
+int: coolnet.core.compliance, coolnet.project.element_params, coolnet.project.models, coolnet.ui.module_panels, coolnet.ui.session_controller
+class CompliancePanelError(ValueError)
+class ComplianceModulePanel(ttk.Frame)
+  def __init__(self, master: tk.Misc | None, session: ProjectSessionController, *, on_project_mutated: Callable[[], None] | None=None) -> None
+  @property def last_report(self) -> SystemComplianceReport | None
+  def on_session_updated(self) -> SystemComplianceReport | None
+  def refresh_compliance(self) -> SystemComplianceReport | None
+  def apply_room_params_to_active_zone(self) -> bool
 
 ### src/coolnet/ui/engineering_cards.py
 int: coolnet.core.thermal_insulation, coolnet.project.element_params, coolnet.project.models, coolnet.ui.unit_presenter
@@ -1057,6 +1072,20 @@ def compute_underlay_viewport_crop(camera: Camera2D, spec: UnderlaySpec2D, viewp
 def measure_polyline_length(points_world: Sequence[CanvasPoint2D], *, meters_per_world_unit: float | None=None) -> RulerMeasurement2D
 def underlay_spec_to_dict(spec: UnderlaySpec2D) -> dict[str, Any]
 def underlay_spec_from_dict(payload: Mapping[str, Any]) -> UnderlaySpec2D
+
+### src/coolnet/ui/underlay_renderer.py
+int: coolnet.ui.canvas_geometry, coolnet.ui.underlay_geometry
+ext: PIL
+class UnderlayRenderStatus(StrEnum): RENDERED='rendered', HIDDEN_OR_OUT_OF_VIEW='hidden_or_out_of_view', MISSING_FILE='missing_file', LOAD_ERROR='load_error'
+dataclass UnderlayImageInfo: path: str, width_px: int, height_px: int
+dataclass RenderedUnderlayFrame: status: UnderlayRenderStatus, crop: UnderlayViewportCrop | None = None, rgba_image: Image.Image | None = None, message_ascii_pl: str = ''
+class UnderlayCanvasRenderer
+  def __init__(self) -> None
+  @property def last_photo_image(self) -> ImageTk.PhotoImage | None
+  def invalidate(self) -> None
+  def render_frame(self, camera: Camera2D, spec: UnderlaySpec2D, viewport_width_px: float, viewport_height_px: float, *, base_dir: Path | str | None=None, max_buffer_dim_px: int=MAX_RENDER_BUFFER_DIM_PX) -> RenderedUnderlayFrame
+  def render_to_canvas(self, canvas: tk.Canvas, camera: Camera2D, spec: UnderlaySpec2D, viewport_width_px: float, viewport_height_px: float, *, base_dir: Path | str | None=None, tag: str='underlay') -> RenderedUnderlayFrame
+def probe_underlay_image_size(image_path: Path | str) -> UnderlayImageInfo
 
 ### src/coolnet/ui/unit_presenter.py
 int: coolnet.core.network_diagnostics, coolnet.core.network_solver, coolnet.core.refrigeration_diag, coolnet.core.units, coolnet.core.validation, coolnet.project.models, coolnet.project.runner

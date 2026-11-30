@@ -58,6 +58,7 @@ from coolnet.project.models import (
     ProjectMetadataSI,
     ProjectModelError,
     ProjectNodeSI,
+    ProjectUnderlaySI,
     ProjectZoneSI,
     ZoneCalculationConfigSI,
 )
@@ -997,6 +998,116 @@ def _calculation_from_dict(raw: Any, field_path: str) -> ZoneCalculationConfigSI
         raise ProjectPersistenceError(str(exc), field_path=field_path) from exc
 
 
+def _underlay_to_dict(underlay: ProjectUnderlaySI) -> dict[str, Any]:
+    return {
+        "image_path": underlay.image_path,
+        "image_width_px": int(underlay.image_width_px),
+        "image_height_px": int(underlay.image_height_px),
+        "origin_world": _canvas_point_to_dict(underlay.origin_world),
+        "world_units_per_image_px": float(underlay.world_units_per_image_px),
+        "meters_per_world_unit": (
+            None
+            if underlay.meters_per_world_unit is None
+            else float(underlay.meters_per_world_unit)
+        ),
+        "opacity": float(underlay.opacity),
+        "visible": bool(underlay.visible),
+        "locked": bool(underlay.locked),
+    }
+
+
+def _underlay_from_dict(raw: Any, field_path: str) -> ProjectUnderlaySI:
+    mapping = _require_mapping(raw, field_path)
+    image_path = _require_str(
+        _require_key(mapping, "image_path", field_path),
+        f"{field_path}.image_path",
+    )
+    if not image_path.strip():
+        raise ProjectPersistenceError(
+            "image_path must be a non-empty string.",
+            field_path=f"{field_path}.image_path",
+        )
+    image_width_px = _require_int(
+        _require_key(mapping, "image_width_px", field_path),
+        f"{field_path}.image_width_px",
+    )
+    if image_width_px <= 0:
+        raise ProjectPersistenceError(
+            "image_width_px must be > 0.",
+            field_path=f"{field_path}.image_width_px",
+        )
+    image_height_px = _require_int(
+        _require_key(mapping, "image_height_px", field_path),
+        f"{field_path}.image_height_px",
+    )
+    if image_height_px <= 0:
+        raise ProjectPersistenceError(
+            "image_height_px must be > 0.",
+            field_path=f"{field_path}.image_height_px",
+        )
+    origin_world = (
+        _canvas_point_from_dict(mapping["origin_world"], f"{field_path}.origin_world")
+        if "origin_world" in mapping
+        else CanvasPoint2D(0.0, 0.0)
+    )
+    world_units_per_image_px = (
+        _require_float(
+            mapping["world_units_per_image_px"],
+            f"{field_path}.world_units_per_image_px",
+        )
+        if "world_units_per_image_px" in mapping
+        else 1.0
+    )
+    if world_units_per_image_px <= 0.0:
+        raise ProjectPersistenceError(
+            "world_units_per_image_px must be > 0.0.",
+            field_path=f"{field_path}.world_units_per_image_px",
+        )
+    meters_per_world_unit = _optional_float(
+        mapping.get("meters_per_world_unit"),
+        f"{field_path}.meters_per_world_unit",
+    )
+    if meters_per_world_unit is not None and meters_per_world_unit <= 0.0:
+        raise ProjectPersistenceError(
+            "meters_per_world_unit must be > 0.0 when provided.",
+            field_path=f"{field_path}.meters_per_world_unit",
+        )
+    opacity = (
+        _require_float(mapping["opacity"], f"{field_path}.opacity")
+        if "opacity" in mapping
+        else 0.55
+    )
+    if not (0.05 <= opacity <= 1.0):
+        raise ProjectPersistenceError(
+            "opacity must be in [0.05, 1.0].",
+            field_path=f"{field_path}.opacity",
+        )
+    visible = (
+        _require_bool(mapping["visible"], f"{field_path}.visible")
+        if "visible" in mapping
+        else True
+    )
+    locked = (
+        _require_bool(mapping["locked"], f"{field_path}.locked")
+        if "locked" in mapping
+        else True
+    )
+    try:
+        return ProjectUnderlaySI(
+            image_path=image_path,
+            image_width_px=image_width_px,
+            image_height_px=image_height_px,
+            origin_world=origin_world,
+            world_units_per_image_px=world_units_per_image_px,
+            meters_per_world_unit=meters_per_world_unit,
+            opacity=opacity,
+            visible=visible,
+            locked=locked,
+        )
+    except (ProjectModelError, TypeError, ValueError) as exc:
+        raise ProjectPersistenceError(str(exc), field_path=field_path) from exc
+
+
 def _zone_to_dict(zone: ProjectZoneSI) -> dict[str, Any]:
     return {
         "zone_id": zone.zone_id,
@@ -1016,6 +1127,9 @@ def _zone_to_dict(zone: ProjectZoneSI) -> dict[str, Any]:
             None
             if zone.engineering is None
             else zone_engineering_params_to_dict(zone.engineering)
+        ),
+        "underlay": (
+            None if zone.underlay is None else _underlay_to_dict(zone.underlay)
         ),
     }
 
@@ -1078,6 +1192,12 @@ def _zone_from_dict(raw: Any, field_path: str) -> ProjectZoneSI:
             raise ProjectPersistenceError(
                 str(exc), field_path=f"{field_path}.engineering"
             ) from exc
+    raw_underlay = mapping.get("underlay")
+    underlay = (
+        None
+        if raw_underlay is None
+        else _underlay_from_dict(raw_underlay, f"{field_path}.underlay")
+    )
     try:
         return ProjectZoneSI(
             zone_id=zone_id,
@@ -1090,6 +1210,7 @@ def _zone_from_dict(raw: Any, field_path: str) -> ProjectZoneSI:
             edges=edges,
             calculation=calculation,
             engineering=engineering,
+            underlay=underlay,
         )
     except (ProjectModelError, TypeError, ValueError) as exc:
         raise ProjectPersistenceError(str(exc), field_path=field_path) from exc
