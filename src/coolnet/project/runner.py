@@ -1,9 +1,14 @@
 """Level-B readiness validation and calculation bridge for CoolNet projects (SI units)."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
-from coolnet.catalog.models import ChemicalIncompatibilityError, check_material_compatibility
+from coolnet.catalog.models import (
+    ChemicalIncompatibilityError,
+    PipeSnapshotSI,
+    check_material_compatibility,
+)
 from coolnet.core.hydraulics import HydraulicsError
 from coolnet.core.network_balance import (
     BalancedEdgeSI,
@@ -15,6 +20,12 @@ from coolnet.core.network_diagnostics import (
     NetworkDiagnosticsError,
     ZoneNetworkDiagnosticsResultSI,
     evaluate_zone_network_diagnostics_si,
+)
+from coolnet.core.network_sizing import (
+    NetworkSizingError,
+    NetworkSizingInputSI,
+    NetworkSizingResultSI,
+    size_zone_network_si,
 )
 from coolnet.core.network_solver import (
     LeafThermalBoundarySI,
@@ -65,9 +76,11 @@ from coolnet.core.validation import (
     ValidationSeverity,
 )
 from coolnet.project.element_params import (
+    EdgeEngineeringParamsSI,
     EdgeHeatGainMode,
     ElementParamsError,
     NodeDeviceKind,
+    RiserConfigurationMode,
     ZoneEngineeringParamsSI,
     compute_diversified_edge_flow_si,
     resolve_edge_insulation_heat_si,
@@ -1049,3 +1062,100 @@ def evaluate_project_si(project: CoolNetProjectSI) -> ProjectCalculationReportSI
         is_all_solved=is_all_solved,
         is_all_diagnostics_ok=is_all_diagnostics_ok,
     )
+
+
+def auto_size_project_zone_si(
+    zone: ProjectZoneSI,
+    candidates: Sequence[PipeSnapshotSI],
+    *,
+    design_pressure_pa: float | None = None,
+    allow_double_riser: bool = True,
+) -> tuple[ProjectZoneSI, NetworkSizingResultSI]:
+    readiness_issues = check_zone_readiness_si(zone)
+    if readiness_issues:
+        msg = "; ".join(issue.message for issue in readiness_issues)
+        raise NetworkSizingError(f"Zone is not ready for auto-sizing: {msg}")
+
+    try:
+        network_input = build_zone_network_input_si(zone)
+        validated = validate_zone_network_si(network_input)
+        eff_leaf_flows, eff_leaf_thermals, _ = _resolve_leaf_boundaries_from_cards(zone, validated)
+    except (ElementParamsError, NetworkTopologyError) as exc:
+        raise NetworkSizingError(str(exc)) from exc
+
+    if not eff_leaf_flows:
+        raise NetworkSizingError(
+            "Zone calculation requires at least one leaf mass flow boundary."
+        )
+
+    calc = zone.calculation
+    solver_input = ZoneNetworkSolverInputSI(
+        network=validated,
+        pressure_mode=calc.pressure_mode,
+        leaf_flows=eff_leaf_flows,
+        root_pressure_pa=calc.root_pressure_pa,
+        root_thermal=calc.root_thermal,
+        leaf_thermal_specs=eff_leaf_thermals,
+        leaf_pressure_limits=calc.leaf_pressure_limits,
+        root_check_mass_flow_kg_s=calc.root_check_mass_flow_kg_s,
+        part_load_mode=calc.part_load_mode,
+        zone_min_load_fraction=calc.zone_min_load_fraction,
+        auto_node_area_changes=calc.auto_node_area_changes,
+        pressure_tol_pa=calc.pressure_tol_pa,
+        enthalpy_tol_j_kg=calc.enthalpy_tol_j_kg,
+        max_iterations=calc.max_iterations,
+    )
+
+    locked_edge_ids = tuple(
+        edge.edge_id
+        for edge in zone.edges
+        if edge.engineering is not None and edge.engineering.lock_diameter
+    )
+    sizing_request = NetworkSizingInputSI(
+        solver_input=solver_input,
+        candidates=tuple(candidates),
+        locked_edge_ids=locked_edge_ids,
+        criteria=calc.criteria_override,
+        max_delta_t_sat_budget_k=calc.zone_max_delta_t_sat_k,
+        design_pressure_pa=design_pressure_pa,
+        allow_double_riser=allow_double_riser,
+    )
+    result = size_zone_network_si(sizing_request)
+
+    pipe_by_id = result.pipe_by_edge_id()
+    double_riser_by_id = {plan.edge_id: plan for plan in result.double_risers}
+    locked_set = set(locked_edge_ids)
+
+    updated_edges = []
+    for edge in zone.edges:
+        if edge.edge_id in locked_set:
+            updated_edges.append(edge)
+            continue
+
+        selected_pipe = pipe_by_id.get(edge.edge_id, edge.pipe)
+        dr_plan = double_riser_by_id.get(edge.edge_id)
+        if dr_plan is not None:
+            base_eng = (
+                edge.engineering if edge.engineering is not None else EdgeEngineeringParamsSI()
+            )
+            new_eng = replace(
+                base_eng,
+                riser_mode=RiserConfigurationMode.DOUBLE_RISER,
+                auxiliary_riser_pipe=dr_plan.recommendation.auxiliary_riser,
+            )
+            updated_edges.append(replace(edge, pipe=selected_pipe, engineering=new_eng))
+        elif edge.engineering is not None and (
+            edge.engineering.riser_mode != RiserConfigurationMode.SINGLE
+            or edge.engineering.auxiliary_riser_pipe is not None
+        ):
+            new_eng = replace(
+                edge.engineering,
+                riser_mode=RiserConfigurationMode.SINGLE,
+                auxiliary_riser_pipe=None,
+            )
+            updated_edges.append(replace(edge, pipe=selected_pipe, engineering=new_eng))
+        else:
+            updated_edges.append(replace(edge, pipe=selected_pipe))
+
+    updated_zone = replace(zone, edges=tuple(updated_edges))
+    return updated_zone, result

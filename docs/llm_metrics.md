@@ -43,11 +43,14 @@
 | 2026-11-29 23:49 | A2.2_engineering_cards | Programista | Sredni | default | 1 | 1710 | 17652 | - | OK | src\coolnet\ui\engineering_cards.py; tests\test_engineering_cards.py | Poprawka E501 i czystego ASCII dla symbolu stopnia |
 | 2026-11-30 00:02 | INTEG-A2-02a | Tester | Sredni | default | 1 | 1645 | 17534 | - | FAIL | src\coolnet\ui\schematic_panels_v2.py; tests\test_inspector_engineering_v2.py | Embed EngineeringCardsSection in SchematicInspectorPanel and add integration tests |
 | 2026-11-30 00:03 | INTEG-A2-02a | Tester | Sredni | default | 2 | 1664 | 17644 | - | OK | src\coolnet\ui\schematic_panels_v2.py; tests\test_inspector_engineering_v2.py | Fix line length and test assertions in test_inspector_engineering_v2.py |
+| 2026-11-30 05:48 | A2-QA-2b | Tester | Sredni | default | 1 | 2821 | 25210 | - | FAIL | src\coolnet\project\runner.py; src\coolnet\ui\main_window.py; tests\test_auto_sizing_gui_v2.py | INTEG-A2-02b auto-sizing bridge in runner.py and GUI Undo/Redo button in main_window.py |
+| 2026-11-30 05:54 | A2-QA-2b | Tester | Sredni | default | 2 | 2826 | 25266 | - | FAIL | src\coolnet\project\runner.py; src\coolnet\ui\main_window.py; tests\test_auto_sizing_gui_v2.py | Fix E501 in main_window.py and factory material ID cu_dhp in test_auto_sizing_gui_v2.py |
+| 2026-11-30 05:58 | A2-QA-2b | Tester | Sredni | default | 2 | 2862 | 25556 | - | OK | src\coolnet\project\runner.py; src\coolnet\ui\main_window.py; tests\test_auto_sizing_gui_v2.py | Use physically non-choked locked trunk pipe in auto-sizing tests and verify choked locked pipe error path |
 
 ## Podsumowanie wedlug modelu
 
 | Model | Sesje | Poprawki | Linie_kodu | Suma_tok_est | Srednio_tok | Sr_myslenie_s |
 |---|---:|---:|---:|---:|---:|---:|
-| Sredni | 29 | 34 | 85821 | 862110 | 29728 | - |
+| Sredni | 32 | 39 | 94330 | 938142 | 29317 | - |
 | Carbon | 9 | 18 | 16390 | 161698 | 17966 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |

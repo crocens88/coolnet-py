@@ -10,12 +10,14 @@ from typing import Final
 
 from coolnet.catalog.models import FittingSnapshotSI
 from coolnet.catalog.repository import CatalogRepository
+from coolnet.core.network_sizing import NetworkSizingError, NetworkSizingResultSI
 from coolnet.core.validation import ValidationSeverity
 from coolnet.project.models import (
     CoolNetProjectSI,
     DisplayPreferencesSI,
     ProjectZoneSI,
 )
+from coolnet.project.runner import auto_size_project_zone_si
 from coolnet.project.templates import (
     ProjectTemplateId,
     create_project_from_template_si,
@@ -504,6 +506,12 @@ class CoolNetMainWindow(ttk.Frame):
         self._zone_cards_frame = ttk.Frame(zone_bar)
         self._zone_cards_frame.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
+        self._auto_size_btn = ttk.Button(
+            zone_bar,
+            text="Auto-dobor sieci",
+            command=self.auto_size_active_zone,
+        )
+        self._auto_size_btn.pack(side=tk.LEFT, padx=2)
         ttk.Button(
             zone_bar,
             text="Dopasuj widok",
@@ -905,6 +913,72 @@ class CoolNetMainWindow(ttk.Frame):
 
         self._on_project_mutated()
         return True
+
+    def auto_size_active_zone(
+        self,
+        *,
+        material_id: str | None = None,
+    ) -> NetworkSizingResultSI | None:
+        zid = self._session.active_zone_id
+        if zid is None:
+            self._set_status("Auto-dobor sieci: brak aktywnej strefy.")
+            return None
+
+        try:
+            zone = self._session.project.get_zone(zid)
+        except (KeyError, ValueError) as exc:
+            self._set_status(f"Auto-dobor sieci: brak strefy ({to_ascii_pl(str(exc))}).")
+            return None
+
+        if not zone.edges:
+            self._set_status("Auto-dobor sieci: strefa nie zawiera odcinkow rurociagow.")
+            return None
+
+        eff_material_id = (
+            material_id if material_id is not None else zone.edges[0].pipe.material_id
+        )
+        try:
+            pipe_specs = self._catalog_repo.list_pipes(material_id=eff_material_id)
+            candidates = tuple(
+                sorted(
+                    (self._catalog_repo.snapshot_pipe(spec.pipe_id) for spec in pipe_specs),
+                    key=lambda p: (p.inner_diameter_m, p.max_pressure_pa, p.pipe_id),
+                )
+            )
+        except (KeyError, ValueError) as exc:
+            self._set_status(
+                f"Auto-dobor sieci: blad katalogu ({to_ascii_pl(str(exc))})."
+            )
+            return None
+
+        if not candidates:
+            mat_label = to_ascii_pl(eff_material_id)
+            self._set_status(
+                f"Auto-dobor sieci: brak kandydatow rur dla materialu {mat_label}."
+            )
+            return None
+
+        try:
+            sized_zone, result = auto_size_project_zone_si(zone, candidates)
+        except (NetworkSizingError, ValueError) as exc:
+            self._set_status(f"Auto-dobor sieci: blad ({to_ascii_pl(str(exc))}).")
+            return None
+
+        self._session.apply_zone_edit(
+            zid,
+            lambda _z: sized_zone,
+            f"Auto-size zone {zid}",
+            immediate_calc=True,
+        )
+        modified_count = sum(1 for summary in result.edge_summaries if summary.was_modified)
+        double_riser_count = len(result.double_risers)
+        # FIX: Set status after _on_project_mutated to avoid snapshot status overwrite
+        self._on_project_mutated()
+        self._set_status(
+            f"Auto-dobor sieci [{result.status.value}]: "
+            f"zmieniono={modified_count}, piony_podwojne={double_riser_count}"
+        )
+        return result
 
     def navigate_to_diagnostic_index(self, index: int) -> DiagnosticNavigationTarget:
         if index < 0 or index >= len(self._diagnostic_entries):

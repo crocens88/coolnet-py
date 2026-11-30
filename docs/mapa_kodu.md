@@ -65,7 +65,7 @@
 - src/coolnet/ui/underlay_geometry.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 53 plikow
+- tests/: 54 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -620,7 +620,7 @@ def load_autosave_file(project_path: Path | str) -> CoolNetProjectSI
 def discard_autosave_file(project_path: Path | str) -> bool
 
 ### src/coolnet/project/runner.py
-int: coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_diagnostics, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.two_phase, coolnet.core.validation, coolnet.project.element_params, coolnet.project.models
+int: coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_diagnostics, coolnet.core.network_sizing, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.two_phase, coolnet.core.validation, coolnet.project.element_params, coolnet.project.models
 class ZoneRunStatus(StrEnum): SOLVED='solved', NOT_READY='not_ready', FAILED='failed'
 dataclass ZoneCalculationReportSI: zone_id: str, zone_name: str, zone_type: PipelineZone, status: ZoneRunStatus, validated_network: ValidatedZoneNetworkSI | None = None, solution: ZoneNetworkSolverResultSI | None = None, diagnostics: ZoneNetworkDiagnosticsResultSI | None = None, issues: tuple[ValidationIssue, ...] = (), error_message: str | None = None
 dataclass ProjectCalculationReportSI: project_id: str, project_name: str, zone_reports: tuple[ZoneCalculationReportSI, ...], solved_count: int, not_ready_count: int, failed_count: int, is_all_solved: bool, is_all_diagnostics_ok: bool
@@ -629,6 +629,7 @@ def check_zone_readiness_si(zone: ProjectZoneSI) -> tuple[ValidationIssue, ...]
 def build_zone_network_input_si(zone: ProjectZoneSI) -> ZoneNetworkInputSI
 def evaluate_project_zone_si(zone: ProjectZoneSI) -> ZoneCalculationReportSI
 def evaluate_project_si(project: CoolNetProjectSI) -> ProjectCalculationReportSI
+def auto_size_project_zone_si(zone: ProjectZoneSI, candidates: Sequence[PipeSnapshotSI], *, design_pressure_pa: float | None=None, allow_double_riser: bool=True) -> tuple[ProjectZoneSI, NetworkSizingResultSI]
 
 ### src/coolnet/project/templates.py
 int: coolnet.catalog.factory_data, coolnet.catalog.losses, coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_balance, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.project.models
@@ -812,7 +813,7 @@ def sync_edge_elbows_to_bends(zone: ProjectZoneSI, edge_id: str, elbow_snapshot:
 def auto_layout_zone_tree(zone: ProjectZoneSI, *, layer_spacing: float=DEFAULT_LAYOUT_LAYER_SPACING, branch_spacing: float=DEFAULT_LAYOUT_BRANCH_SPACING, grid_step: float=DEFAULT_GRID_STEP, origin: CanvasPoint2D=_DEFAULT_LAYOUT_ORIGIN, only_missing_positions: bool=False) -> ProjectZoneSI
 
 ### src/coolnet/ui/main_window.py
-int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.validation, coolnet.project.models, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.graph_editing, coolnet.ui.module_panels, coolnet.ui.quick_pipe_calc, coolnet.ui.schematic_canvas_v2, coolnet.ui.schematic_panels_v2, coolnet.ui.session_controller, coolnet.ui.unit_presenter
+int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_sizing, coolnet.core.validation, coolnet.project.models, coolnet.project.runner, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.graph_editing, coolnet.ui.module_panels, coolnet.ui.quick_pipe_calc, coolnet.ui.schematic_canvas_v2, coolnet.ui.schematic_panels_v2, coolnet.ui.session_controller, coolnet.ui.unit_presenter
 DEFAULT_WINDOW_TITLE: Final[str] = 'CoolNet-Py'
 DEFAULT_WINDOW_GEOMETRY: Final[str] = '1280x800'
 SNAPSHOT_POLL_INTERVAL_MS: Final[int] = 50
@@ -857,6 +858,7 @@ class CoolNetMainWindow(ttk.Frame)
   def set_inspector_field_text(self, field_name: str, new_text: str) -> None
   def apply_inspector_changes(self) -> bool
   def sync_selected_edge_elbows_to_bends(self, elbow_fitting_id: str | None=None) -> bool
+  def auto_size_active_zone(self, *, material_id: str | None=None) -> NetworkSizingResultSI | None
   def navigate_to_diagnostic_index(self, index: int) -> DiagnosticNavigationTarget
   def load_template(self, template_id: ProjectTemplateId | str) -> CoolNetProjectSI
   def open_project_path(self, path: Path | str, *, recovery_resolver: Callable[[OpenRecoveryInfo], RecoveryChoice] | None=None) -> CoolNetProjectSI
