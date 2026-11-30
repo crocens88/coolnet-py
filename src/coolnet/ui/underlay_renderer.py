@@ -248,8 +248,8 @@ class UnderlayCanvasRenderer:
             self._last_photo_image = None
             return frame
 
-        photo = ImageTk.PhotoImage(frame.rgba_image)
-        # FIX: keep PhotoImage reference alive against Tkinter GC
+        # FIX: bind PhotoImage to canvas Tk interpreter and keep reference alive against GC
+        photo = ImageTk.PhotoImage(frame.rgba_image, master=canvas)
         self._last_photo_image = photo
         canvas.create_image(
             frame.crop.screen_x_px,

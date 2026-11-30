@@ -30,19 +30,18 @@
    - `[DONE]` `auto_size_project_zone_si` (`runner.py`) + przycisk `Auto-dobor sieci` z `Undo/Redo` w `main_window.py` (`[INTEG-A2-02b]`, `643 passed`).
 3. **[PAUSED] Etap A3B — Widok zgodnosci normowej EN 378 / F-gaz / PED:**
    - `[DONE] Krok A3B.1:` `src/coolnet/ui/compliance_panel.py`.
-   - `[PAUSED] Krok A3B.2 (`/gui-dev`, `Sredni`):` wpiecie `ComplianceModulePanel` w `main_window.py` + `module_panels.py` (odlozone tymczasowo na rzecz Etapu A4).
-4. **[IN PROGRESS — AKTYWNY] Etap A4 — Wgrywanie i wyswietlanie podkladu PNG/JPG pod plotnem (maly plan):**
-   - `[TODO] Pre-check:` weryfikacja obecnosci `Pillow` w `pyproject.toml` i `.venv`.
-   - `[TODO] Fala 1 / A4.1 (`/programista`, `Sredni`, rownolegle):` `ProjectUnderlaySI | None = None` w `ProjectZoneSI` (`src/coolnet/project/models.py`, `src/coolnet/project/persistence.py`, wstecznie zgodne z v2) + wykluczenie zmian podkladu ze zbednego przeliczania fizyki (`src/coolnet/ui/calc_coordinator.py` — `zone_physics_signature`).
-   - `[TODO] Fala 1 / A4.2 (`/gui-dev`, `Sredni`, rownolegle, Dwutakt `src -> tests`):` `src/coolnet/ui/underlay_renderer.py` + `tests/test_underlay_renderer.py` (`Pillow`, `compute_underlay_viewport_crop`, krycie `opacity`, bufor referencji `PhotoImage` przeciw GC, bezpieczna obsluga braku pliku).
-   - `[TODO] Fala 2 / A4.3 (`/gui-dev`, `Sredni`):` integracja w `src/coolnet/ui/schematic_canvas_v2.py` i `src/coolnet/ui/main_window.py` (rysowanie podkladu pod siatka i schematem + akcje `Wczytaj PNG/JPG`, `Pokaz/Ukryj`, `Krycie`, `Usun podklad` przez `ProjectSessionController` z `Undo/Redo`).
-   - `[TODO] Fala 3 / A4-QA (`/tester`, `Sredni`):` zbiorczy odbior QA (`ruff check .`, `pytest -q -n 4 --dist worksteal`, `sync_map.py --check`) + test otwierania projektu z brakujacym plikiem podkladu.
-   - `[DEFERRED] Krok A4.4 (opcjonalny po zamknieciu A4.3):` dwupunktowa kalibracja skali mysza na plotnie i narzedzie miarki `MEASURE_RULER` z przepisywaniem `L`.
+   - `[PAUSED] Krok A3B.2 (`/gui-dev`, `Sredni`):` wpiecie `ComplianceModulePanel` w `main_window.py` + `module_panels.py`.
+4. **[DONE] Etap A4 — Wgrywanie i wyswietlanie podkladu PNG/JPG pod plotnem (`718 passed`):**
+   - `[DONE] Fala 1 / A4.1:` `ProjectUnderlaySI` w `project/models.py` + serializacja wstecznie zgodna z v2 w `project/persistence.py` + wykluczenie `underlay` z `zone_physics_signature` w `ui/calc_coordinator.py`.
+   - `[DONE] Fala 1 / A4.2:` `src/coolnet/ui/underlay_renderer.py` + `tests/test_underlay_renderer.py` (`Pillow`, viewport crop, `opacity`, cache + `master=canvas` dla `PhotoImage`).
+   - `[DONE] Fala 2 / A4.3:` integracja w `ui/schematic_canvas_v2.py` i `ui/main_window.py` (podklad pod siatka + pasek `Podklad PNG/JPG`, `Pokaz/Ukryj`, `Krycie`, `Usun podklad` z `Undo/Redo`).
+   - `[DONE] Fala 3 / A4-QA:` pelna bramka `718 passed`, naprawa `master=canvas` pod `pytest-xdist`, test E2E otwierania `.coolnet.json` z brakujacym plikiem PNG.
+   - `[DEFERRED] Krok A4.4 (opcjonalny):` dwupunktowa kalibracja skali mysza na plotnie i narzedzie miarki `MEASURE_RULER` z przepisywaniem `L`.
 5. **[TODO] Etap A5 — Dystrybucja Standalone Windows `CoolNet.exe` (`PyInstaller` + test dymny + wydanie `v0.9.0-alpha`).**
 
 ## 4. Rejestr odlozonych zadan
 1. **[PARKED — opcjonalne po Alfie] Propozycje optymalizacji `ADR-perf-1..3`:** cache `(fluid, p, s)` i lepkosci zeotropow w `thermo.py`, wczesne odcinanie par `double_riser` w `pipe_sizing.py`/`network_sizing.py`, `canvas.move(...)` zamiast pelnego `redraw()` przy drag w `canvas_widget.py`. Nie blokuja Fazy Alfa.
-2. **[DEFERRED — po A4.3] Krok A4.4:** interaktywna kalibracja 2-punktowa podkladu i miarka dlugosci `MEASURE_RULER` (matematyka juz istnieje w `ui/underlay_geometry.py`).
+2. **[DEFERRED] Krok A4.4:** interaktywna kalibracja 2-punktowa podkladu i miarka dlugosci `MEASURE_RULER` (matematyka juz istnieje w `ui/underlay_geometry.py`).
 3. **[PAUSED] Krok A3B.2:** wpiecie gotowego `ComplianceModulePanel` w `main_window.py` i `module_panels.py`.
 
 ## 5. Rejestr decyzji architektonicznych (ADR)
@@ -54,8 +53,7 @@
 - **ADR-A4-02:** Metadane podkladu przechowywane w `ProjectZoneSI.underlay: ProjectUnderlaySI | None = None` w `project/models.py` (z mapowaniem 1:1 do `ui/underlay_geometry.UnderlaySpec2D`), aby nie tworzyc cyklu `project/ -> ui/`; podzial Etapu A4 na podstawowe wgrywanie/wyswietlanie (A4.1-A4.3) oraz odlozona kalibracje 2-punktowa i miarke (A4.4).
 
 ## 6. Dokladny nastepny krok
-1. Zweryfikowac obecnosc `Pillow` w `pyproject.toml` i `.venv` (w razie braku dopisac i zainstalowac).
-2. Wystawic rownolegle Fale 1:
-   - `A4.1` w `/programista` (`Sredni`): `ProjectUnderlaySI` w `project/models.py` + `project/persistence.py` + `zone_physics_signature` w `ui/calc_coordinator.py`.
-   - `A4.2` w `/gui-dev` (`Sredni`, Dwutakt `src -> tests`): `src/coolnet/ui/underlay_renderer.py` + `tests/test_underlay_renderer.py`.
-3. Po odbiorze Fali 1 zrealizowac Fale 2 (`A4.3` w `/gui-dev`: integracja w `schematic_canvas_v2.py` i `main_window.py`), a nastepnie zamknac Etap A4 sesja odbiorcza `A4-QA` w `/tester`.
+- Wybor kolejnego zadania przed wydaniem `v0.9.0-alpha`:
+  1. **Krok A3B.2 (`/gui-dev`, `Sredni`):** wpiecie gotowego `ComplianceModulePanel` w `main_window.py` + `module_panels.py` (domkniecie norm EN 378 / F-gaz / PED w GUI).
+  2. **Krok A4.4 (`/gui-dev`, `Sredni`):** dwupunktowa kalibracja skali podkladu na plotnie + narzedzie miarki `MEASURE_RULER` z przepisywaniem `L`.
+  3. **Etap A5 (`/programista` + `/tester`, `Sredni`):** paczka standalone Windows `CoolNet.exe` (`PyInstaller` + test dymny).

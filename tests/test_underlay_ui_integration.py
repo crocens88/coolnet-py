@@ -155,3 +155,70 @@ def test_underlay_missing_file_reports_status_without_crash(tmp_path: Path) -> N
         if win is not None:
             win.destroy()
         root.destroy()
+
+
+def test_underlay_e2e_save_delete_png_reopen_missing_file(tmp_path: Path) -> None:
+    root = _create_tk_root()
+    win1: CoolNetMainWindow | None = None
+    win2: CoolNetMainWindow | None = None
+    try:
+        png_path = _make_sample_png(tmp_path / "hala_e2e.png", size=(320, 200))
+        project_path = tmp_path / "projekt_podklad.coolnet.json"
+
+        win1 = CoolNetMainWindow(root, enable_background_timers=False)
+        win1.pack(fill=tk.BOTH, expand=True)
+        root.update_idletasks()
+
+        loaded = win1.load_zone_underlay(png_path, opacity=0.45)
+        assert loaded is not None
+        calibrated = replace(loaded, meters_per_world_unit=0.025)
+        zone1 = _active_zone(win1)
+        win1.session.apply_zone_edit(
+            zone1.zone_id,
+            lambda z: replace(z, underlay=calibrated),
+            "Kalibracja podkladu",
+        )
+        win1.refresh_all_views()
+
+        saved_path = win1.save_project_to_path(project_path)
+        assert saved_path.exists()
+        win1.destroy()
+        win1 = None
+
+        png_path.unlink()
+        assert not png_path.exists()
+
+        win2 = CoolNetMainWindow(root, enable_background_timers=False)
+        win2.pack(fill=tk.BOTH, expand=True)
+        root.update_idletasks()
+
+        reopened = win2.open_project_path(saved_path)
+        root.update_idletasks()
+        assert len(reopened.zones) >= 1
+
+        zone2 = _active_zone(win2)
+        assert zone2.underlay is not None
+        assert zone2.underlay.image_width_px == 320
+        assert zone2.underlay.image_height_px == 200
+        assert zone2.underlay.opacity == pytest.approx(0.45)
+        assert zone2.underlay.meters_per_world_unit == pytest.approx(0.025)
+        assert zone2.underlay.visible is True
+
+        frame = win2.canvas_widget.last_underlay_frame
+        assert frame is not None
+        assert frame.status == UnderlayRenderStatus.MISSING_FILE
+        assert frame.message_ascii_pl != ""
+        assert win2.status_text != ""
+
+        win2.canvas_widget.pan_by_pixels(45.0, -30.0)
+        win2.canvas_widget.zoom_at_screen_point(1.25, 120.0, 90.0)
+
+        frame_after = win2.canvas_widget.last_underlay_frame
+        assert frame_after is not None
+        assert frame_after.status == UnderlayRenderStatus.MISSING_FILE
+    finally:
+        if win1 is not None:
+            win1.destroy()
+        if win2 is not None:
+            win2.destroy()
+        root.destroy()
