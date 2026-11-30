@@ -26,6 +26,7 @@ from coolnet.core.thermo import (
     state_from_p_superheat_si,
     state_from_pt_si,
 )
+from coolnet.project.element_params import NodeDeviceKind, default_node_params_for_kind
 from coolnet.project.models import (
     CanvasPoint2D,
     ProjectEdgeSI,
@@ -89,6 +90,14 @@ _SYMBOL_ID_PREFIX: Final[dict[SchematicSymbolKind, str]] = {
     SchematicSymbolKind.CONDENSER: "COND",
     SchematicSymbolKind.TEE: "TEE",
     SchematicSymbolKind.VALVE: "VALV",
+}
+
+_SYMBOL_DEVICE_KIND: Final[dict[SchematicSymbolKind, NodeDeviceKind]] = {
+    SchematicSymbolKind.EVAPORATOR: NodeDeviceKind.EVAPORATOR,
+    SchematicSymbolKind.COMPRESSOR: NodeDeviceKind.COMPRESSOR,
+    SchematicSymbolKind.CONDENSER: NodeDeviceKind.CONDENSER,
+    SchematicSymbolKind.TEE: NodeDeviceKind.JUNCTION,
+    SchematicSymbolKind.VALVE: NodeDeviceKind.VALVE,
 }
 
 
@@ -660,6 +669,7 @@ def insert_palette_node(
         elevation_m=elevation_m,
         canvas_pos=position,
         symbol_kind=sym.value,
+        engineering=default_node_params_for_kind(_SYMBOL_DEVICE_KIND[sym]),
     )
     return upsert_zone_node(zone, node), node
 
@@ -769,6 +779,7 @@ def duplicate_zone_node(
         elevation_m=orig.elevation_m,
         canvas_pos=new_pos,
         symbol_kind=orig.symbol_kind,
+        engineering=orig.engineering,
     )
     return upsert_zone_node(zone, dup), dup
 

@@ -23,6 +23,16 @@ from coolnet.core.network_topology import NodeRole, TreeArchetype
 from coolnet.core.pipe_solver import SecondaryFluidSpecSI
 from coolnet.core.refrigeration_diag import PipelineZone
 from coolnet.core.secondary_fluids import SecondaryFluidType
+from coolnet.project.element_params import (
+    CompressorParamsSI,
+    CondenserParamsSI,
+    EvaporatorCapacityMode,
+    EvaporatorParamsSI,
+    JunctionParamsSI,
+    NodeDeviceKind,
+    NodeEngineeringParamsSI,
+    ZoneEngineeringParamsSI,
+)
 from coolnet.project.models import (
     CanvasPoint2D,
     CoolNetProjectSI,
@@ -135,6 +145,26 @@ def _select_elbow_snapshot(repo: CatalogRepository) -> FittingSnapshotSI:
     return repo.snapshot_fitting(fittings[0].fitting_id)
 
 
+def _dx_evaporator_card_si(cooling_capacity_w: float) -> NodeEngineeringParamsSI:
+    return NodeEngineeringParamsSI(
+        device_kind=NodeDeviceKind.EVAPORATOR,
+        evaporator=EvaporatorParamsSI(
+            capacity_mode=EvaporatorCapacityMode.COOLING_POWER,
+            cooling_capacity_w=cooling_capacity_w,
+            t_evap_sat_k=268.15,
+            useful_superheat_k=8.0,
+            min_load_fraction=0.5,
+        ),
+    )
+
+
+def _dx_zone_engineering_si() -> ZoneEngineeringParamsSI:
+    return ZoneEngineeringParamsSI(
+        liquid_supply_t_cond_sat_k=313.15,
+        liquid_supply_subcooling_k=6.0,
+    )
+
+
 def _build_dx_suction_zone(repo: CatalogRepository) -> ProjectZoneSI:
     """Build reference R134a converging suction zone."""
     elbow = _select_elbow_snapshot(repo)
@@ -148,24 +178,39 @@ def _build_dx_suction_zone(repo: CatalogRepository) -> ProjectZoneSI:
             role=NodeRole.SOURCE,
             elevation_m=0.0,
             canvas_pos=CanvasPoint2D(80.0, 100.0),
+            engineering=_dx_evaporator_card_si(7_000.0),
         ),
         ProjectNodeSI(
             node_id="EVAP-2",
             role=NodeRole.SOURCE,
             elevation_m=0.0,
             canvas_pos=CanvasPoint2D(80.0, 260.0),
+            engineering=_dx_evaporator_card_si(5_500.0),
         ),
         ProjectNodeSI(
             node_id="TEE-1",
             role=NodeRole.JUNCTION,
             elevation_m=2.0,
             canvas_pos=CanvasPoint2D(280.0, 180.0),
+            engineering=NodeEngineeringParamsSI(
+                device_kind=NodeDeviceKind.JUNCTION,
+                junction=JunctionParamsSI(),
+            ),
         ),
         ProjectNodeSI(
             node_id="COMP-1",
             role=NodeRole.SINK,
             elevation_m=2.0,
             canvas_pos=CanvasPoint2D(500.0, 180.0),
+            engineering=NodeEngineeringParamsSI(
+                device_kind=NodeDeviceKind.COMPRESSOR,
+                compressor=CompressorParamsSI(
+                    suction_t_sat_k=268.15,
+                    suction_superheat_k=8.0,
+                    discharge_t_sat_k=313.15,
+                    min_capacity_fraction=0.5,
+                ),
+            ),
         ),
     )
     edges = (
@@ -219,6 +264,7 @@ def _build_dx_suction_zone(repo: CatalogRepository) -> ProjectZoneSI:
         nodes=nodes,
         edges=edges,
         calculation=calc_config,
+        engineering=_dx_zone_engineering_si(),
     )
 
 
@@ -233,12 +279,29 @@ def _build_dx_discharge_zone(repo: CatalogRepository) -> ProjectZoneSI:
             role=NodeRole.SOURCE,
             elevation_m=0.0,
             canvas_pos=CanvasPoint2D(80.0, 180.0),
+            engineering=NodeEngineeringParamsSI(
+                device_kind=NodeDeviceKind.COMPRESSOR,
+                compressor=CompressorParamsSI(
+                    suction_t_sat_k=268.15,
+                    suction_superheat_k=8.0,
+                    discharge_t_sat_k=313.15,
+                    min_capacity_fraction=0.5,
+                ),
+            ),
         ),
         ProjectNodeSI(
             node_id="COND-1",
             role=NodeRole.SINK,
             elevation_m=3.0,
             canvas_pos=CanvasPoint2D(420.0, 180.0),
+            engineering=NodeEngineeringParamsSI(
+                device_kind=NodeDeviceKind.CONDENSER,
+                condenser=CondenserParamsSI(
+                    t_cond_sat_k=313.15,
+                    subcooling_k=6.0,
+                    heat_rejection_w=16_000.0,
+                ),
+            ),
         ),
     )
     edges = (
@@ -268,6 +331,7 @@ def _build_dx_discharge_zone(repo: CatalogRepository) -> ProjectZoneSI:
         nodes=nodes,
         edges=edges,
         calculation=calc_config,
+        engineering=_dx_zone_engineering_si(),
     )
 
 
@@ -284,24 +348,37 @@ def _build_dx_liquid_zone(repo: CatalogRepository) -> ProjectZoneSI:
             role=NodeRole.SOURCE,
             elevation_m=0.0,
             canvas_pos=CanvasPoint2D(80.0, 180.0),
+            engineering=NodeEngineeringParamsSI(
+                device_kind=NodeDeviceKind.CONDENSER,
+                condenser=CondenserParamsSI(
+                    t_cond_sat_k=313.15,
+                    subcooling_k=6.0,
+                ),
+            ),
         ),
         ProjectNodeSI(
             node_id="TEE-1",
             role=NodeRole.JUNCTION,
             elevation_m=2.0,
             canvas_pos=CanvasPoint2D(280.0, 180.0),
+            engineering=NodeEngineeringParamsSI(
+                device_kind=NodeDeviceKind.JUNCTION,
+                junction=JunctionParamsSI(),
+            ),
         ),
         ProjectNodeSI(
             node_id="TXV-1",
             role=NodeRole.SINK,
             elevation_m=2.0,
             canvas_pos=CanvasPoint2D(500.0, 100.0),
+            engineering=_dx_evaporator_card_si(7_000.0),
         ),
         ProjectNodeSI(
             node_id="TXV-2",
             role=NodeRole.SINK,
             elevation_m=2.0,
             canvas_pos=CanvasPoint2D(500.0, 260.0),
+            engineering=_dx_evaporator_card_si(5_500.0),
         ),
     )
     edges = (
@@ -352,6 +429,7 @@ def _build_dx_liquid_zone(repo: CatalogRepository) -> ProjectZoneSI:
         nodes=nodes,
         edges=edges,
         calculation=calc_config,
+        engineering=_dx_zone_engineering_si(),
     )
 
 
@@ -374,18 +452,42 @@ def _build_glycol_secondary_zone(repo: CatalogRepository) -> ProjectZoneSI:
             role=NodeRole.JUNCTION,
             elevation_m=0.0,
             canvas_pos=CanvasPoint2D(280.0, 180.0),
+            engineering=NodeEngineeringParamsSI(
+                device_kind=NodeDeviceKind.JUNCTION,
+                junction=JunctionParamsSI(),
+            ),
         ),
         ProjectNodeSI(
             node_id="COOL-1",
             role=NodeRole.SINK,
             elevation_m=2.0,
             canvas_pos=CanvasPoint2D(500.0, 100.0),
+            engineering=NodeEngineeringParamsSI(
+                device_kind=NodeDeviceKind.EVAPORATOR,
+                evaporator=EvaporatorParamsSI(
+                    capacity_mode=EvaporatorCapacityMode.COOLING_POWER,
+                    cooling_capacity_w=8_500.0,
+                    secondary_supply_temp_k=268.15,
+                    secondary_delta_t_k=5.0,
+                    min_load_fraction=0.5,
+                ),
+            ),
         ),
         ProjectNodeSI(
             node_id="COOL-2",
             role=NodeRole.SINK,
             elevation_m=2.0,
             canvas_pos=CanvasPoint2D(500.0, 260.0),
+            engineering=NodeEngineeringParamsSI(
+                device_kind=NodeDeviceKind.EVAPORATOR,
+                evaporator=EvaporatorParamsSI(
+                    capacity_mode=EvaporatorCapacityMode.COOLING_POWER,
+                    cooling_capacity_w=6_600.0,
+                    secondary_supply_temp_k=268.15,
+                    secondary_delta_t_k=5.0,
+                    min_load_fraction=0.5,
+                ),
+            ),
         ),
     )
     edges = (
@@ -439,6 +541,7 @@ def _build_glycol_secondary_zone(repo: CatalogRepository) -> ProjectZoneSI:
         nodes=nodes,
         edges=edges,
         calculation=calc_config,
+        engineering=ZoneEngineeringParamsSI(),
     )
 
 

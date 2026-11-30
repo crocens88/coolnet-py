@@ -66,7 +66,7 @@
 - src/coolnet/ui/underlay_geometry.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 54 plikow
+- tests/: 55 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -633,7 +633,7 @@ def evaluate_project_si(project: CoolNetProjectSI) -> ProjectCalculationReportSI
 def auto_size_project_zone_si(zone: ProjectZoneSI, candidates: Sequence[PipeSnapshotSI], *, design_pressure_pa: float | None=None, allow_double_riser: bool=True) -> tuple[ProjectZoneSI, NetworkSizingResultSI]
 
 ### src/coolnet/project/templates.py
-int: coolnet.catalog.factory_data, coolnet.catalog.losses, coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_balance, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.project.models
+int: coolnet.catalog.factory_data, coolnet.catalog.losses, coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_balance, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.project.element_params, coolnet.project.models
 class ProjectTemplateId(StrEnum): EMPTY='empty', DX_SUCTION_BRANCHED='dx_suction_branched', DX_LIQUID_BRANCHED='dx_liquid_branched', DX_THREE_ZONE_SYSTEM='dx_three_zone_system', GLYCOL_SECONDARY_BRANCHED='glycol_secondary_branched'
 dataclass ProjectTemplateInfo: template_id: ProjectTemplateId, title: str, description: str, zone_count: int
 def list_factory_templates() -> tuple[ProjectTemplateInfo, ...]
@@ -1092,7 +1092,7 @@ def classify_node_visual_level(node_id: str, zone: ProjectZoneSI, zone_report: Z
 def build_zone_presentation(zone: ProjectZoneSI, prefs: DisplayPreferencesSI, zone_report: ZoneCalculationReportSI | None=None) -> ZonePresentationView
 
 ### src/coolnet/ui/workbench_helpers.py
-int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_topology, coolnet.core.refrigeration_diag, coolnet.core.thermo, coolnet.project.models, coolnet.project.runner, coolnet.ui.canvas_geometry, coolnet.ui.unit_presenter
+int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_topology, coolnet.core.refrigeration_diag, coolnet.core.thermo, coolnet.project.element_params, coolnet.project.models, coolnet.project.runner, coolnet.ui.canvas_geometry, coolnet.ui.unit_presenter
 class WorkbenchHelperError(ValueError)
 class SchematicSymbolKind(StrEnum): EVAPORATOR='evaporator', COMPRESSOR='compressor', CONDENSER='condenser', TEE='tee', VALVE='valve'
 dataclass TwoLineEdgeLabel: line1: str, line2: str, full_text: str

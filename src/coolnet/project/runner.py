@@ -389,8 +389,6 @@ def _resolve_leaf_boundaries_from_cards(
 ]:
     calc = zone.calculation
     node_map: dict[str, ProjectNodeSI] = {n.node_id: n for n in zone.nodes}
-    explicit_flows = {lf.node_id: lf for lf in calc.leaf_flows}
-    explicit_thermals = {lt.node_id: lt for lt in calc.leaf_thermal_specs}
     z_eng = zone.engineering if zone.engineering is not None else ZoneEngineeringParamsSI()
     sat_ref = (
         calc.criteria_override.sat_reference
@@ -399,8 +397,8 @@ def _resolve_leaf_boundaries_from_cards(
     )
     fallback_p = calc.root_pressure_pa if calc.root_pressure_pa is not None else 300_000.0
 
-    out_flows: list[LeafFlowBoundarySI] = list(calc.leaf_flows)
-    out_thermals: list[LeafThermalBoundarySI] = list(calc.leaf_thermal_specs)
+    card_flows: dict[str, LeafFlowBoundarySI] = {}
+    card_thermals: dict[str, LeafThermalBoundarySI] = {}
     card_warnings: list[ValidationIssue] = []
 
     for leaf_id in validated.leaf_node_ids:
@@ -410,10 +408,6 @@ def _resolve_leaf_boundaries_from_cards(
             or p_node.engineering is None
             or p_node.engineering.device_kind != NodeDeviceKind.EVAPORATOR
             or p_node.engineering.evaporator is None
-        ):
-            continue
-        if leaf_id in explicit_flows and (
-            validated.archetype != TreeArchetype.CONVERGING or leaf_id in explicit_thermals
         ):
             continue
         evap = p_node.engineering.evaporator
@@ -428,20 +422,17 @@ def _resolve_leaf_boundaries_from_cards(
         for w in resolved.warnings:
             if isinstance(w, ValidationIssue):
                 card_warnings.append(w)
-        if leaf_id not in explicit_flows:
-            out_flows.append(
-                LeafFlowBoundarySI(
-                    node_id=leaf_id,
-                    nominal_mass_flow_kg_s=resolved.mass_flow_kg_s,
-                    min_load_fraction=resolved.min_load_fraction,
-                    inlet_enthalpy_j_kg=(
-                        resolved.outlet_enthalpy_j_kg
-                        if validated.archetype == TreeArchetype.CONVERGING
-                        else None
-                    ),
-                )
-            )
-        if validated.archetype == TreeArchetype.CONVERGING and leaf_id not in explicit_thermals:
+        card_flows[leaf_id] = LeafFlowBoundarySI(
+            node_id=leaf_id,
+            nominal_mass_flow_kg_s=resolved.mass_flow_kg_s,
+            min_load_fraction=resolved.min_load_fraction,
+            inlet_enthalpy_j_kg=(
+                resolved.outlet_enthalpy_j_kg
+                if validated.archetype == TreeArchetype.CONVERGING
+                else None
+            ),
+        )
+        if validated.archetype == TreeArchetype.CONVERGING:
             if zone.secondary_fluid is not None:
                 t_out = evap.secondary_supply_temp_k + evap.secondary_delta_t_k
                 spec = ThermalBoundarySpecSI(t_k=t_out)
@@ -449,7 +440,13 @@ def _resolve_leaf_boundaries_from_cards(
                 spec = ThermalBoundarySpecSI(enthalpy_j_kg=resolved.outlet_enthalpy_j_kg)
             else:
                 spec = ThermalBoundarySpecSI(superheat_k=evap.useful_superheat_k)
-            out_thermals.append(LeafThermalBoundarySI(node_id=leaf_id, thermal=spec))
+            card_thermals[leaf_id] = LeafThermalBoundarySI(node_id=leaf_id, thermal=spec)
+
+    # FIX: Active evaporator engineering cards override static leaf_flows and leaf_thermal_specs
+    out_flows = [lf for lf in calc.leaf_flows if lf.node_id not in card_flows]
+    out_flows.extend(card_flows.values())
+    out_thermals = [lt for lt in calc.leaf_thermal_specs if lt.node_id not in card_thermals]
+    out_thermals.extend(card_thermals.values())
 
     return tuple(out_flows), tuple(out_thermals), tuple(card_warnings)
 
