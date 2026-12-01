@@ -829,7 +829,7 @@ def sync_edge_elbows_to_bends(zone: ProjectZoneSI, edge_id: str, elbow_snapshot:
 def auto_layout_zone_tree(zone: ProjectZoneSI, *, layer_spacing: float=DEFAULT_LAYOUT_LAYER_SPACING, branch_spacing: float=DEFAULT_LAYOUT_BRANCH_SPACING, grid_step: float=DEFAULT_GRID_STEP, origin: CanvasPoint2D=_DEFAULT_LAYOUT_ORIGIN, only_missing_positions: bool=False) -> ProjectZoneSI
 
 ### src/coolnet/ui/main_window.py
-int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_sizing, coolnet.core.validation, coolnet.project.models, coolnet.project.runner, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.graph_editing, coolnet.ui.module_panels, coolnet.ui.quick_pipe_calc, coolnet.ui.schematic_canvas_v2, coolnet.ui.schematic_panels_v2, coolnet.ui.session_controller, coolnet.ui.underlay_renderer, coolnet.ui.unit_presenter
+int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_sizing, coolnet.core.validation, coolnet.project.models, coolnet.project.runner, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.compliance_panel, coolnet.ui.graph_editing, coolnet.ui.module_panels, coolnet.ui.quick_pipe_calc, coolnet.ui.schematic_canvas_v2, coolnet.ui.schematic_panels_v2, coolnet.ui.session_controller, coolnet.ui.underlay_renderer, coolnet.ui.unit_presenter
 DEFAULT_WINDOW_TITLE: Final[str] = 'CoolNet-Py'
 DEFAULT_WINDOW_GEOMETRY: Final[str] = '1280x800'
 SNAPSHOT_POLL_INTERVAL_MS: Final[int] = 50
@@ -857,6 +857,7 @@ class CoolNetMainWindow(ttk.Frame)
   @property def fittings_panel(self) -> FittingsModulePanel
   @property def bom_panel(self) -> BomCostModulePanel
   @property def opex_panel(self) -> OpexModulePanel
+  @property def compliance_panel(self) -> ComplianceModulePanel
   @property def bottom_notebook(self) -> ttk.Notebook
   @property def nodes_tree(self) -> ttk.Treeview
   @property def edges_tree(self) -> ttk.Treeview
@@ -890,7 +891,7 @@ def launch_main_window(*, project_path: Path | str | None=None, template_id: Pro
 
 ### src/coolnet/ui/module_panels.py
 int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_solver, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.thermo, coolnet.core.units, coolnet.project.models, coolnet.project.templates, coolnet.ui.bom_opex, coolnet.ui.quick_pipe_calc, coolnet.ui.session_controller, coolnet.ui.workbench_helpers
-WORKBENCH_MODULE_KEYS: Final[tuple[str, ...]] = ('start', 'network', 'quick_pipe', 'fluid', 'fittings', 'bom', 'opex')
+WORKBENCH_MODULE_KEYS: Final[tuple[str, ...]] = ('start', 'network', 'quick_pipe', 'fluid', 'fittings', 'bom', 'opex', 'compliance')
 class ModulePanelError(ValueError)
 class StartModulePanel(ttk.Frame)
   def __init__(self, master: tk.Misc | None=None, *, on_navigate_module: Callable[[str], None] | None=None, on_open_template: Callable[[ProjectTemplateId], None] | None=None, on_open_recent: Callable[[Path], None] | None=None, recent_files: Sequence[Path | str]=()) -> None

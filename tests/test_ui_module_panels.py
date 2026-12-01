@@ -217,7 +217,15 @@ def test_start_module_panel_callbacks_and_recent_files(tk_root: tk.Tk) -> None:
         recent_files=["proj_a.coolnet.json"],
     )
 
-    working_keys = ("network", "quick_pipe", "fluid", "fittings", "bom", "opex")
+    working_keys = (
+        "network",
+        "quick_pipe",
+        "fluid",
+        "fittings",
+        "bom",
+        "opex",
+        "compliance",
+    )
     assert WORKBENCH_MODULE_KEYS == ("start", *working_keys)
     for key in working_keys:
         panel.trigger_module(key)

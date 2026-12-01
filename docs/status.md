@@ -28,9 +28,9 @@
    - `[DONE]` Schemat `PROJECT_SCHEMA_VERSION = 2` (`models.py`, `persistence.py`, `runner.py`, `bom_opex.py`).
    - `[DONE]` `ui/engineering_cards.py` (in-place) + integracja z `SchematicInspectorPanel` (`[INTEG-A2-02a]`).
    - `[DONE]` `auto_size_project_zone_si` (`runner.py`) + przycisk `Auto-dobor sieci` z `Undo/Redo` w `main_window.py` (`[INTEG-A2-02b]`, `643 passed`).
-3. **[PAUSED] Etap A3B — Widok zgodnosci normowej EN 378 / F-gaz / PED:**
+3. **[DONE] Etap A3B — Widok zgodnosci normowej EN 378 / F-gaz / PED (`754 passed`):**
    - `[DONE] Krok A3B.1:` `src/coolnet/ui/compliance_panel.py`.
-   - `[PAUSED] Krok A3B.2 (`/gui-dev`, `Sredni`):` wpiecie `ComplianceModulePanel` w `main_window.py` + `module_panels.py`.
+   - `[DONE] Krok A3B.2:` wpiecie `ComplianceModulePanel` w `main_window.py` + `module_panels.py`.
 4. **[DONE] Etap A4 — Wgrywanie i wyswietlanie podkladu PNG/JPG pod plotnem (`718 passed`):**
    - `[DONE] Fala 1 / A4.1:` `ProjectUnderlaySI` w `project/models.py` + serializacja wstecznie zgodna z v2 w `project/persistence.py` + wykluczenie `underlay` z `zone_physics_signature` w `ui/calc_coordinator.py`.
    - `[DONE] Fala 1 / A4.2:` `src/coolnet/ui/underlay_renderer.py` + `tests/test_underlay_renderer.py` (`Pillow`, viewport crop, `opacity`, cache + `master=canvas` dla `PhotoImage`).
@@ -42,7 +42,6 @@
 ## 4. Rejestr odlozonych zadan
 1. **[PARKED — opcjonalne po Alfie] Propozycje optymalizacji `ADR-perf-1..3`:** cache `(fluid, p, s)` i lepkosci zeotropow w `thermo.py`, wczesne odcinanie par `double_riser` w `pipe_sizing.py`/`network_sizing.py`, `canvas.move(...)` zamiast pelnego `redraw()` przy drag w `canvas_widget.py`. Nie blokuja Fazy Alfa.
 2. **[DEFERRED] Krok A4.4:** interaktywna kalibracja 2-punktowa podkladu i miarka dlugosci `MEASURE_RULER` (matematyka juz istnieje w `ui/underlay_geometry.py`).
-3. **[PAUSED] Krok A3B.2:** wpiecie gotowego `ComplianceModulePanel` w `main_window.py` i `module_panels.py`.
 
 ## 5. Rejestr decyzji architektonicznych (ADR)
 - **ADR-A1-01:** Zamkniecie Pre-Alfy (`v0.5.0-prealpha`), usuniecie `gui_sandbox.py` na rzecz `ui/quick_pipe_calc.py` i in-place update w inspektorze.
@@ -54,6 +53,5 @@
 
 ## 6. Dokladny nastepny krok
 - Wybor kolejnego zadania przed wydaniem `v0.9.0-alpha`:
-  1. **Krok A3B.2 (`/gui-dev`, `Sredni`):** wpiecie gotowego `ComplianceModulePanel` w `main_window.py` + `module_panels.py` (domkniecie norm EN 378 / F-gaz / PED w GUI).
-  2. **Krok A4.4 (`/gui-dev`, `Sredni`):** dwupunktowa kalibracja skali podkladu na plotnie + narzedzie miarki `MEASURE_RULER` z przepisywaniem `L`.
-  3. **Etap A5 (`/programista` + `/tester`, `Sredni`):** paczka standalone Windows `CoolNet.exe` (`PyInstaller` + test dymny).
+  1. **Krok A4.4:** dwupunktowa kalibracja skali podkladu na plotnie + narzedzie miarki `MEASURE_RULER` z przepisywaniem `L`.
+  2. **Etap A5:** zbiorcza sesja QA + paczka standalone Windows `CoolNet.exe` (`PyInstaller` + test dymny).

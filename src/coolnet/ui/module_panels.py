@@ -68,6 +68,7 @@ WORKBENCH_MODULE_KEYS: Final[tuple[str, ...]] = (
     "fittings",
     "bom",
     "opex",
+    "compliance",
 )
 
 _WORKING_MODULE_TILES: Final[tuple[tuple[str, str, str], ...]] = (
@@ -100,6 +101,11 @@ _WORKING_MODULE_TILES: Final[tuple[tuple[str, str, str], ...]] = (
         "opex",
         "OPEX / Dobor ekon.",
         "Porownanie sasiednich srednic, SPBT i ochrona powrotu oleju",
+    ),
+    (
+        "compliance",
+        "Zgodnosc normowa",
+        "Ocena EN 378, F-gaz (UE 2024/573) oraz klasyfikacja PED 2014/68/UE",
     ),
 )
 
@@ -478,7 +484,7 @@ class StartModulePanel(ttk.Frame):
 
         tiles_box = ttk.LabelFrame(
             self,
-            text="Moduly robocze (6)",
+            text=f"Moduly robocze ({len(_WORKING_MODULE_TILES)})",
             style="CN.TLabelframe",
             padding=8,
         )

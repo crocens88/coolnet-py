@@ -31,6 +31,7 @@ from coolnet.ui.calc_coordinator import (
     CoordinatorState,
     DiagnosticCenterEntry,
 )
+from coolnet.ui.compliance_panel import ComplianceModulePanel
 from coolnet.ui.graph_editing import (
     auto_layout_zone_tree,
     sync_edge_elbows_to_bends,
@@ -109,6 +110,7 @@ _MODULE_LABELS: Final[dict[str, str]] = {
     "fittings": "Armatura",
     "bom": "BOM/Wycena",
     "opex": "OPEX",
+    "compliance": "Zgodnosc",
 }
 
 
@@ -263,6 +265,10 @@ class CoolNetMainWindow(ttk.Frame):
     @property
     def opex_panel(self) -> OpexModulePanel:
         return self._opex_panel
+
+    @property
+    def compliance_panel(self) -> ComplianceModulePanel:
+        return self._compliance_panel
 
     @property
     def bottom_notebook(self) -> ttk.Notebook:
@@ -497,6 +503,11 @@ class CoolNetMainWindow(ttk.Frame):
             self._catalog_repo,
             on_project_mutated=self._on_project_mutated,
         )
+        self._compliance_panel = ComplianceModulePanel(
+            self._module_host,
+            self._session,
+            on_project_mutated=self._on_project_mutated,
+        )
 
         self._module_frames = {
             "start": self._start_panel,
@@ -506,6 +517,7 @@ class CoolNetMainWindow(ttk.Frame):
             "fittings": self._fittings_panel,
             "bom": self._bom_panel,
             "opex": self._opex_panel,
+            "compliance": self._compliance_panel,
         }
 
     def _build_network_module(self, parent: ttk.Frame) -> None:
@@ -692,6 +704,8 @@ class CoolNetMainWindow(ttk.Frame):
                 pass
         if module_key == "bom":
             self._bom_panel.on_session_updated()
+        elif module_key == "compliance":
+            self._compliance_panel.on_session_updated()
         elif module_key == "network":
             self._canvas_widget.redraw()
             self._inspector_panel.refresh()
@@ -850,6 +864,7 @@ class CoolNetMainWindow(ttk.Frame):
         self._bottom_tables_panel.refresh()
         if include_inspector:
             self._inspector_panel.refresh()
+        self._compliance_panel.on_session_updated()
         self._refresh_status_from_snapshot(snap)
         frame = self._canvas_widget.last_underlay_frame
         if (
