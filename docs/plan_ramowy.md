@@ -1,72 +1,85 @@
 # RAMOWY PLAN ARCHITEKTURY I ROZWOJU APLIKACJI: COOLNET-PY
 
 ## 1. Wizja systemu i Żelazne Zasady Architektury
-Aplikacja inżynierska do obliczeń hydraulicznych, termodynamicznych, cieplnych i normowych sieci rurociągów chłodniczych oraz obiegów pośrednich (glikolowych/wodnych), wyposażona w interaktywne środowisko projektowania schematów 2D oraz moduły wyceny inwestycyjno-eksploatacyjnej.
+CoolNet-Py to precyzyjne narzędzie inżynierskie do obliczeń termodynamicznych i kinetycznych (hydraulicznych) pojedynczych odcinków oraz rozgałęzionych sieci rurociągów z czynnikami chłodniczymi, wodą i roztworami glikoli, wyposażone w przejrzysty edytor schematów 2D, automatyczny dobór średnic oraz diagnostykę alarmową.
 
-### Żelazne Zasady (nienaruszalne we wszystkich generacjach systemu)
+Po etapie szybkiego prototypowania (`v0.1`–`v0.8.0-alpha`), w którym w jednym środowisku nagromadziło się wiele słabo powiązanych funkcji pobocznych, projekt przechodzi świadomy reset porządkowy oparty na czterech sekwencyjnych fazach: **cięcie balastu -> konsolidacja i rozbudowa czystego rdzenia obliczeniowego -> świadome przeprojektowanie interfejsu -> modularne dokładanie kolejnych rozszerzeń**.
+
+### Żelazne Zasady (nienaruszalne we wszystkich fazach)
 1. **Wewnętrzny standard SI:** wszystkie obliczenia wewnętrzne operują wyłącznie na podstawowych jednostkach SI ($\text{Pa}$ absolutne, $\text{K}$, $\text{m}$, $\text{m}^2$, $\text{m}^3$, $\text{kg/s}$, $\text{kg/m}^3$, $\text{Pa}\cdot\text{s}$, $\text{J/kg}$, $\text{W}$). Jednostki warsztatowe i nadciśnienia istnieją wyłącznie na brzegu prezentacji i formularzy.
-2. **Zasada Cienkiej Powłoki Okienkowej (Headless-First):** cała fizyka, termodynamika, izolacja cieplna, dobór średnic, ocena normowa, geometria płótna, kalibracja podkładów i kosztorysowanie działają deterministycznie bez bibliotek okienkowych.
-3. **Samowystarczalność i migracja pliku projektu:** każdy zapisany projekt przechowuje migawki użytych rur, materiałów i armatury oraz podlega automatycznej migracji ze starszych wersji schematu danych.
-4. **Dwuwarstwowość katalogów:** rekordy fabryczne są chronione przed nadpisaniem i oddzielone od warstwy własnej użytkownika.
-5. **Modularność i limit rozmiaru kodu:** każdy nowo tworzony lub rozbudowywany moduł zachowuje pojedynczą odpowiedzialność i nie przekracza 400 linii kodu.
+2. **Zasada Cienkiej Powłoki Okienkowej (Headless-First):** cała fizyka, termodynamika, hydraulika, dobór średnic, diagnostyka alarmowa, zarządzanie dokumentem projektu, historia zmian i eksporty danych działają deterministycznie bez bibliotek okienkowych. Warstwa graficzna nigdy nie zawiera wzorów obliczeniowych ani logiki biznesowej.
+3. **Samowystarczalność i migracja pliku projektu:** każdy zapisany projekt przechowuje migawki użytych rur, materiałów i armatury oraz podlega bezpiecznej migracji ze starszych wersji schematu danych.
+4. **Dwuwarstwowość katalogów:** rekordy fabryczne są chronione przed nadpisaniem i trwale oddzielone od warstwy własnej użytkownika.
+5. **Spójna modularność i czystość zależności:** moduły zachowują pojedynczą odpowiedzialność i orientacyjny rozmiar ok. 200–400 linii (bez sztucznego dzielenia spójnej logiki). Obowiązuje ścisła hierarchia warstw bez zależności cyklicznych: rdzeń obliczeniowy i katalogi nie znają warstwy projektu, a warstwa projektu nie zna interfejsu graficznego.
+6. **Dyscyplina zakresu faz:** zakazuje się wciągania funkcji z Fazy 4 podczas realizacji Faz 1–3. Każde przyszłe rozszerzenie ma wpinać się w czyste punkty rozszerzeń rdzenia, zamiast zanieczyszczać model podstawowy.
 
 ---
 
-## 2. Rozdział I — Fundament Pre-Alfa (ZAMKNIĘTY: `v0.5.0-prealpha`)
-* **Etap M1 (Rdzeń odcinka):** konwersja jednostek z rozróżnieniem $p_{\text{abs}}/p_{\text{wzgl}}$ oraz $T/\Delta T$, termodynamika czynników jednorodnych, mieszanin z poślizgiem i stanów nadkrytycznych ($\text{CO}_2$), tablice offline, glikole MEG/MPG, katalogi rur i oporów miejscowych, przepływ jednofazowy ściśliwy i nieściśliwy oraz konsolowy interfejs CLI.
-* **Etap M2 (Specyfika chłodnicza i dwufaza):** bilans obiegu, dokładne $\Delta T_{\text{sat}}$, detekcja wtórnego odparowania cieczy (*flash gas*), kryteria porywania oleju w poziomach i pionach przy obciążeniu nominalnym i częściowym, dobór pojedynczej średnicy oraz przepływ dwufazowy.
-* **Etap M3 (Sieci drzewiaste i plik projektu):** walidacja grafu skierowanego, bilans masowo-entalpowy w trójnikach, iteracyjny solver strefowy ze ścieżką krytyczną i ładunkiem czynnika, format projektu z autozapisem, szablony i historia cofania/ponawiania zmian.
-* **Etap M4–M5 (Środowisko modułowe GUI v2 i BOM/OPEX):** przełącznik 7 modułów roboczych, wektorowe płótno schematu z nawigacją CAD, przecinaniem rur, bezkolizyjnymi etykietami i szybką naprawą średnicy, obliczenia w tle bez wyścigów wątków oraz zestawienie materiałowe BOM z ekwiwalentem emisji $\text{CO}_2\text{e}$ i analizą OPEX/SPBT.
+## 2. Punkt wyjścia i Zamrożone Archiwum (`v0.8.0-alpha`)
+* **Sprawdzony fundament obliczeniowy (dziedziczony bezpośrednio):** rdzeń konwersji jednostek ($p_{\text{abs}}/p_{\text{wzgl}}$, $T/\Delta T$), termodynamika czynników jednorodnych, zeotropowych i nadkrytycznych, tablice offline, obliczanie własności wody i glikoli (MEG/MPG), katalogi fabryczne i użytkownika, hydraulika jednofazowa (ściśliwa i nieściśliwa), przepływ dwufazowy, kryteria chłodnicze ($\Delta T_{\text{sat}}$, detekcja *flash gas*, porywanie oleju, piony podwójne), solver sieci drzewiastych oraz silnik automatycznego doboru średnic.
+* **Zamrożony magazyn funkcji (`v0.8.0-alpha` w historii Git):** wcześniej zaimplementowane moduły izolacji cieplnej, zgodności normowej (EN 378 / F-gaz / PED), podkładów architektonicznych z miarką oraz zestawień BOM/OPEX pozostają bezpiecznie zapisane w historii repozytorium. W Fazie 1 są odcinane od aktywnej aplikacji, aby oczyścić architekturę, a w Fazie 4 stanowią gotową bazę merytoryczną do ponownego, czystego wpięcia.
 
 ---
 
-## 3. Rozdział II — Faza Alfa: Automatyzacja Inżynierska, Izolacja, Normy i Podkład CAD (AKTYWNY: `v0.6.0-alpha` -> `v0.9.0-alpha`)
+## 3. Cztery Fazy Rozwoju
 
-### Etap A1: Czystość Architektury Po Pre-Alfie i Szybki Inspektor
-* Całkowite usunięcie historycznego prototypu okienkowego z epoki wczesnych testów i oparcie kalkulatora pojedynczego odcinka wyłącznie na czystej warstwie bezokienkowej.
-* Optymalizacja panelu inspektora właściwości do odświeżania wartości i symboli jednostek w miejscu (*in-place*), bez niszczenia i ponownego budowania drzewa kontrolek przy przełączaniu jednostek lub zaznaczenia.
+### Faza 1 — Cięcie balastu i czysta baza (`v0.9.0-clean`)
+**Cel:** Odchudzenie repozytorium i modelu danych projektu do ścisłego rdzenia termodynamiczno-kinetycznego rur i sieci, bez martwych pól i niepowiązanych modułów pobocznych.
+* **Odcięcie funkcji pobocznych z aktywnej aplikacji:** usunięcie z aktywnej ścieżki obliczeniowej i interfejsu modułów niezwiązanych z bieżącym celem: izolacji cieplnej, zgodności normowej (EN 378 / F-gaz / PED), kosztorysowania BOM/OPEX oraz podkładów architektonicznych (wraz z ich zbędnymi zależnościami zewnętrznymi).
+* **Porządek w modelu projektu i kartach parametrów:** oczyszczenie definicji strefy, węzła i odcinka z pól nienależących do termodynamiki i kinetyki (kubatury pomieszczeń, flagi F-gaz, parametry izolacji, metadane podkładu). Zapewnienie bezpiecznego otwierania starszych plików projektu (ignorowanie lub migracja odciętych sekcji).
+* **Usunięcie dubli w warstwie interfejsu:** wyeliminowanie zdublowanych implementacji płótna oraz odłączonych zakładek pobocznych; pozostawienie minimalnej, działającej powłoki roboczej jako bazy startowej do czasu Fazy 3.
+* **Zielona bramka czystej bazy:** spójne testy dla pozostawionego zakresu, czysta mapa kodu i brak martwego kodu.
 
-### Etap A2: Fizyka Izolacji Cieplnej i Karty Parametrów Technologicznych Elementów
-* Obliczanie liniowego i całkowitego strumienia wymiany ciepła z otoczeniem na podstawie grubości i przewodności cieplnej otuliny, temperatury otoczenia, prędkości powietrza i wilgotności względnej — wraz z wyznaczaniem temperatury płaszcza zewnętrznego, punktu rosy i minimalnej grubości przeciwroszeniowej.
-* Wprowadzenie dedykowanych kart parametrów inżynierskich dla każdego rodzaju elementu na schemacie:
-  * **Parownik / Chłodnica:** zadawanie wydajności mocą chłodniczą $\dot{Q}_0$ (lub strumieniem masy / objętości), temperatury odparowania, przegrzania użytecznego, parametrów cieczy przed zaworem, stopnia obciążenia minimalnego i współczynnika jednoczesności.
-  * **Sprężarka / Zespół:** ciśnienie/temperatura ssania lub tłoczenia, temperatura gorącego gazu albo sprawność izentropowa sprężania, minimalny stopień modulacji wydajności zespołu oraz udział cyrkulacji oleju.
-  * **Skraplacz / Chłodnica gazu / Zbiornik:** temperatura skraplania (lub ciśnienie i temperatura wylotu dla obiegu transkrytycznego), dochłodzenie wyjściowe i rzędna króćca.
-  * **Trójnik / Kolektor / Redukcja oraz Zawór:** typ geometryczny rozgałęzienia, kąt stożka zwężki, tryb zadania oporu zaworu ($K_v$, $\zeta$, $L_{\text{eq}}/D$, stałe $\Delta p$) i ciśnienie dopuszczalne $PS$.
-  * **Odcinek rurociągu:** flaga blokady średnicy przed automatycznym doborem, powiązanie z modelem izolacji cieplnej oraz tryb pionu pojedynczego lub podwójnego.
+### Faza 2 — Maksymalny, spójny rdzeń termodynamiczno-kinetyczny (`v0.10.0-core`)
+**Cel:** Zbudowanie kompletnego, spójnego i rygorystycznie zweryfikowanego silnika obliczeniowego dla rur, armatury i powiązanych sieci chłodniczych, wodnych i glikolowych — jeszcze przed ostatecznym kształtowaniem UI.
+* **Pełna spójność obliczeń odcinkowych i sieciowych:**
+  * Ujednolicenie obsługi wszystkich obsługiwanych mediów: czynników chłodniczych (ciecz przechłodzona, para przegrzana, dwufaza, stany nadkrytyczne, mieszaniny zeotropowe z poślizgiem) oraz wody i glikoli (MEG/MPG z kontrolą marginesu krzepnięcia).
+  * Czysta, jednoznaczna obsługa zadawania obciążenia (mocą chłodniczą/cieplną, strumieniem masy lub objętości), kierunków obliczeń oraz warunków brzegowych ciśnieniowo-termicznych.
+* **Powiązanie stref w ramach jednego układu:**
+  * Zastąpienie odizolowanych, „ślepych na siebie” stref mechanizmem spójnego obiegu: odbiorniki, moce i przepływy masowe zdefiniowane w układzie automatycznie przenoszą się między powiązanymi strefami (ssanie, tłoczenie, ciecz) bez ręcznego przepisywania i ryzyka rozjazdu bilansu.
+* **Wzmocniony automatyczny dobór rurociągów i armatury końcowej:**
+  * Udoskonalenie doboru średnic całej sieci pod zadany budżet $\Delta T_{\text{sat}}$ lub $\Delta p$, limity prędkości, porywanie oleju w poziomach i pionach na obciążeniu nominalnym i częściowym (w tym piony podwójne) oraz blokowanie wybranych odcinków — wraz z czytelnym wyjaśnieniem, dlaczego odrzucono sąsiednie średnice.
+  * Obliczanie dyspozycyjnego spadku ciśnienia i wymaganego współczynnika $K_v$ dla zaworów końcowych na gałęziach (zawory rozprężne w strefie cieczowej oraz zawory regulacyjne/równoważące w obiegach wodno-glikolowych).
+* **Ustrukturyzowany system diagnostyki i alarmów w rdzeniu:**
+  * Jednolity model ostrzeżeń i błędów krytycznych: jednoznaczne kody przyczyn, precyzyjne wskazanie obiektu i konkretnego parametru źródłowego, opis fizycznego skutku problemu oraz konkretna podpowiedź naprawcza (podstawa pod ulepszony dolny panel alarmów w Fazie 3).
+* **Pakiet walidacji krzyżowej rdzenia:**
+  * Zamrożony zestaw wzorcowych testów porównawczych względem uznanych tablic branżowych (chłodnictwo i hydraulika glikolowa) potwierdzający wiarygodność liczbową przed wejściem w Fazę 3.
 
-### Etap A3: Automatyczny Dobór Średnic Całej Sieci i Zgodność Normowa (EN 378 / F-gaz / PED)
-* Algorytm automatycznego doboru średnic wszystkich niezablokowanych odcinków drzewiastej strefy rurociągowej z alokacją budżetu spadku temperatury nasycenia $\Delta T_{\text{sat}}$, kontrolą prędkości maksymalnej, weryfikacją powrotu oleju na obciążeniu częściowym oraz jawnym wskazywaniem wymaganych pionów podwójnych (*double riser*).
-* Silnik oceny zgodności normowej projektu: klasyfikacja bezpieczeństwa czynnika (A1/A2L/A2/A3, B1/B2L), kontrola maksymalnego dopuszczalnego ładunku w pomieszczeniu wg EN 378-1 (toksyczność i palność względem kubatury i kategorii dostępu), harmonogram obowiązkowych kontroli szczelności oraz detekcji wycieku wg rozporządzenia F-gaz UE 2024/573 (progi w $\text{t CO}_2\text{e}$ dla HFC oraz progi masowe w $\text{kg}$ dla HFO) i automatyczna kategoryzacja każdego rurociągu wg dyrektywy ciśnieniowej PED 2014/68/UE ($PS$, $DN$, $PS \cdot DN \to$ Art. 4 ust. 3 / Kat. I–III).
+### Faza 3 — Burza mózgów UX i czysty interfejs graficzny (`v1.0.0`)
+**Cel:** Zaprojektowanie od podstaw spójnego, wygodnego środowiska pracy na gotowym rdzeniu z Fazy 2 — zachowując mocne strony prototypu i naprawiając jego bolączki.
+* **Krok 0 (obowiązkowy przed kodowaniem) — Burza mózgów i projekt przepływu pracy:**
+  * Wspólne ustalenie dokładnego układu ekranu, ścieżek kliknięć i priorytetów wizualnych zanim powstanie pierwsza linia nowego interfejsu.
+  * Zachowanie cenionego, czytelnego stylu ogólnego przy wyeliminowaniu rozproszenia na niepowiązane moduły.
+* **Dopracowane płótno schematu 2D:**
+  * Intuicyjne rysowanie, przesuwanie, przecinanie i edycja łamań tras, sensowna siatka, skalowanie, czytelne i bezkolizyjne etykiety odcinków, wyraźne rozróżnienie ścieżki krytycznej oraz szybka podmiana/blokada średnicy wprost ze schematu.
+* **Podgląd parametrów termodynamicznych czynników:**
+  * Wygodne, zawsze dostępne narzędzie do odczytywania własności czynników (tabele nasycenia, poślizg temperaturowy, obliczanie punktu stanu, przegrzanie/dochłodzenie, gęstość, entalpia, punkt krzepnięcia glikoli) z bezpośrednim powiązaniem z aktywnym projektem.
+* **Przeprojektowany dolny panel alarmów i diagnostyki:**
+  * Wyraźny podział na błędy krytyczne, ostrzeżenia i informacje, filtrowanie, brak szumu powtarzających się komunikatów, kliknięcie przenoszące bezpośrednio do elementu i konkretnego pola oraz akcje szybkiej naprawy dla typowych naruszeń (np. zbyt duża prędkość, brak powrotu oleju, zbyt duży spadek $\Delta T_{\text{sat}}$).
+* **Otoczka projektowa i wyjścia robocze:**
+  * Bezpieczny zapis i odczyt pliku projektu, autozapis z odzyskiwaniem, historia zmian (cofnij/ponów), przełączanie jednostek bez utraty precyzji SI, szablony startowe oraz czyste eksporty (tabele wyników do CSV, zwięzły raport obliczeniowy gotowy do druku, wektorowy eksport schematu).
 
-### Etap A4: Skalowany Podkład Architektoniczny na Płótnie i Miarka Długości
-* Wczytywanie podkładu rastrowego rzutu budynku (PNG/JPG) pod siatkę schematu 2D z regulacją przezroczystości, blokadą przesunięcia i bezpiecznym wycinaniem widocznego kadru przed skalowaniem.
-* Dwupunktowa kalibracja skali podkładu na podstawie znanego wymiaru rzeczywistego (np. rozstawu osi konstrukcyjnych) oraz interaktywne narzędzie miarki pozwalające zmierzyć długość trasy na rzucie i przekazać ją jednym kliknięciem jako długość fizyczną $L$ wybranego odcinka.
-
-### Etap A5: Samodzielna Dystrybucja Wykonywalna Windows
-* Zapakowanie kompletnej aplikacji (wraz z bibliotekami termodynamicznymi, graficznymi, katalogami fabrycznymi i szablonami) do samodzielnej paczki wykonywalnej `.exe` dla systemu Windows niewymagającej zainstalowanego interpretera Pythona, potwierdzone automatycznym testem dymnym uruchomienia.
+### Faza 4 — Modułowe dokładanie rozszerzeń na czysty soft (`v1.1+`)
+**Cel:** Stopniowe rozbudowywanie czystej, ustabilizowanej wersji `v1.0.0` o kolejne wyspecjalizowane możliwości — pojedynczo, bez psucia prostoty rdzenia. Każde rozszerzenie może korzystać z algorytmów zamrożonych w archiwum `v0.8.0-alpha`.
+* **Rozszerzenie 4.1 (Priorytet pierwszy) — Izolacja cieplna i punkt rosy:** dobór materiałów izolacyjnych, straty/zyski ciepła z otoczenia, sprzężenie bilansu cieplnego z obliczeniami sieci, temperatura płaszcza zewnętrznego i minimalna grubość przeciwroszeniowa.
+* **Rozszerzenie 4.2 — Zgodność normowa (EN 378 / F-gaz / PED):** klasyfikacja czynników, dopuszczalne ładunki w pomieszczeniach, harmonogramy kontroli szczelności oraz kategoryzacja ciśnieniowa rurociągów.
+* **Rozszerzenie 4.3 — Podkład architektoniczny CAD i eksport `.DXF`:** wczytywanie rzutów (PNG/JPG/PDF), kalibracja skali z 2 punktów, spójny tryb wyliczania długości rur z geometrii podkładu + pionów $\Delta z$ oraz wielowarstwowy eksport `.DXF` do programów CAD.
+* **Rozszerzenie 4.4 — Zestawienia materiałowe (BOM), koszty i OPEX/SPBT:** zliczanie rur, armatury, masy suchej i ładunków czynnika, import/eksport cenników oraz analiza ekonomiczna wariantów średnic.
+* **Rozszerzenie 4.5 — Zaawansowana symulacja układowa i dystrybucja:** wykres termodynamiczny $\log(p)\text{-}h$, modelowanie sprężarek, sezonowa analiza energetyczna oraz samodzielna paczka wykonywalna dla Windows.
 
 ---
 
-## 4. Rozdział III — Faza Beta i Wydanie `v1.0.0` (Mapa Drogowa Dokumentacji Wykonawczej)
-Kolejny rozdział po zamknięciu Fazy Alfa, przekształcający zweryfikowane środowisko obliczeniowe w generator pełnej dokumentacji projektowej i powykonawczej:
-* **Etap B1 — Eksporty i Raporty Inżynierskie:** bezokienkowy eksport schematu do wektorowego SVG i rastrowego PNG, eksport tabel węzłów, rur, izolacji, norm i BOM do arkuszy CSV oraz generator kompletnego raportu obliczeniowego HTML/PDF gotowego do druku.
-* **Etap B2 — Eksport CAD `.DXF`:** generowanie wielowarstwowych rysunków wektorowych `.dxf` (osobne warstwy stref ciśnienia, symboli urządzeń, wymiarów rur i alarmów) do bezpośredniego podczytywania w programach AutoCAD, BricsCAD i ZWCAD.
-* **Etap B3 — Okienkowy Menedżer Katalogów Użytkownika:** edytor graficzny własnych typoszeregów rur, materiałów izolacyjnych, zaworów producentów oraz cenników bez edycji plików tekstowych.
-* **Etap B4 — Pakiet Walidacji Krzyżowej i Certyfikacja `v1.0.0`:** zamrożony zestaw testów porównawczych względem uznanych tablic branżowych (ASHRAE, producenci armatury i rur) z jawnym raportem dokładności numerycznej.
+## 4. Wytyczne dla przyszłych Bossów
+1. **Szczegóły techniczne powstają dopiero na etapie Zeszytu:** niniejszy dokument wyznacza kolejność faz i granice zakresu. Szczegółowe wzory, matryce wejść/wyjść, podział na sesje i kontrakty techniczne Boss opracowuje dopiero przy otwieraniu Zeszytu Tematycznego dla bieżącej fazy.
+2. **Zabezpieczenie przed cięciem w Fazie 1:** zanim padnie pierwsza komenda usuwająca kod w Fazie 1, należy potwierdzić istnienie czystego tagu archiwalnego `v0.8.0-alpha` w repozytorium Git.
+3. **Zakaz pośpiechu w Fazie 3:** nie wolno zaczynać kodowania nowego GUI przed wspólną sesją projektową UX z użytkownikiem (burza mózgów nad układem, skrótami i przepływem pracy).
+4. **Kolejność w Fazie 4 jest elastyczna:** po zamknięciu `v1.0.0` użytkownik decyduje, które rozszerzenie z Fazy 4 wchodzi jako następne (domyślnym pierwszym kandydatem jest Izolacja cieplna).
 
 ---
 
-## 5. Rozdział IV — Generacja `v2.0+` (Mapa Drogowa Symulacji Układowej i Sezonowej)
-Długofalowe kierunki rozwoju po wydaniu `v1.0.0`, zachowujące pełną czystość rdzenia strefowego:
-* **Etap V2.1 — Dobór Armatury Rozprężnej i Regulacyjnej:** wyznaczanie dyspozycyjnego spadku ciśnienia i wymaganego $K_v$ zaworów rozprężnych (TEV/EEV) i regulacyjnych na każdym odbiorniku z kontrolą pracy zimowej przy obniżonym ciśnieniu skraplania (*floating condensing*).
-* **Etap V2.2 — Pełne Sprzężenie Wielostrefowe i Wykres $\log(p)\text{-}h$:** zamknięcie bilansu całego obiegu chłodniczego (strefa ssawna + sprężarka z wielomianami EN 12900 + strefa tłoczna + skraplacz + strefa cieczowa) wraz z interaktywnym wykresem termodynamicznym $\log(p)\text{-}h$ pokazującym rzeczywisty wpływ strat ciśnienia i zysków ciepła na współczynnik COP.
-* **Etap V2.3 — Sezonowa Analiza Energetyczna OPEX / LCC:** wielopunktowa symulacja rocznych kosztów energii w koszykach temperaturowych klimatu z uwzględnieniem modulacji obciążenia i pływającego skraplania.
-
----
-
-## 6. Wykaz Zeszytów Tematycznych
-* **Zeszyt 01–08:** dokumentacja koncepcyjna Fundamentu Pre-Alfa (jednostki, termodynamika, katalogi, hydraulika odcinka, kryteria chłodnicze i dwufaza, solver sieci drzewiastych, plik projektu i historia zmian, płótno schematu i BOM/OPEX).
-* **Zeszyt 09 (`zeszyt_09_alfa_inzynieria_i_podklad.md`):** fizyka izolacji cieplnej i punktu rosy, karty parametrów technologicznych elementów instalacji, automatyczny dobór średnic całej sieci, zgodność normowa EN 378 / F-gaz / PED, skalowany podkład architektoniczny z miarką oraz dystrybucja wykonywalna. *( Rozdział II — Faza Alfa)*
-* **Zeszyt 10 *(planowany na Fazę Beta)*:** generatory raportów wykonawczych HTML/PDF/CSV, eksporter warstwowy DXF, menedżer katalogów i metodyka walidacji krzyżowej.
-* **Zeszyt 11 *(planowany na Generację v2.0)*:** dobór zaworów rozprężnych, sprzężony obieg zamknięty z wielomianami sprężarek, wykres $\log(p)\text{-}h$ i sezonowe koszyki klimatyczne OPEX.
+## 5. Wykaz Zeszytów Tematycznych
+* **Zeszyty 01–09 (Archiwum prototypowe `v0.1`–`v0.8.0-alpha`):** dokumentacja koncepcyjna z okresu budowy fundamentu obliczeniowego oraz prototypu Fazy Alfa (źródło wzorów i założeń dla rdzenia oraz przyszłej Fazy 4).
+* **Zeszyt 10 *(Faza 1)*:** Specyfikacja cięcia balastu, odchudzonego modelu projektu, migracji danych ze starszych wersji oraz minimalnej bazy po porządkach.
+* **Zeszyt 11 *(Faza 2)*:** Specyfikacja spójnego rdzenia termodynamiczno-kinetycznego (powiązanie stref obiegu, wzmocniony auto-dobór, armatura końcowa $K_v$, nowy model diagnostyki/alarmów i walidacja krzyżowa).
+* **Zeszyt 12 *(Faza 3)*:** Koncepcja UX po burzy mózgów oraz specyfikacja czystego interfejsu 2D, podglądu czynników, dolnego panelu alarmów i eksportów roboczych.
+* **Zeszyty 13+ *(Faza 4)*:** Osobne zeszyty tematyczne dla każdego kolejnego rozszerzenia (zaczynając od izolacji cieplnej i punktu rosy).

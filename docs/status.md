@@ -1,44 +1,43 @@
 # Status projektu CoolNet-Py
 
 ## 1. Cel, faza projektu i rygory architektoniczne
-- **Aktualny rozdzial:** **Rozdzial II — Faza Alfa (`v0.6.0-alpha` -> `v0.8.0-alpha`) — ZAMKNIETY ZESZYT 09** (bez paczki `.exe`).
-- **Cel Fazy Alfa (Zeszyt 09):** Karty parametrow technologicznych kazdego urzadzenia (P3), fizyka izolacji i punkt rosy (P4), automatyczny dobor srednic calej sieci (P2), ocena normowa EN 378 / F-gaz UE 2024/573 / PED (P5), skalowany podklad architektoniczny PNG/JPG/PDF z kalibracja 2-pkt i miarka (P14) oraz szybki inspektor in-place bez `gui_sandbox.py` (P11).
+- **Aktualny etap:** **Reset porzadkowy — start Fazy 1 (`v0.9.0-clean`, Zeszyt 10)** po zatwierdzeniu nowego 4-fazowego `docs/plan_ramowy.md`.
+- **Cel glowny (Fazy 1-3 -> `v1.0.0`):** Czyste, spojne narzedzie do obliczen termodynamicznych i kinetycznych rur oraz sieci z czynnikami chlodniczymi, woda i glikolami — z automatycznym doborem srednic, ustrukturyzowanym systemem alarmow, przeprojektowanym po burzy mozgow GUI 2D i podgladem wlasnosci czynnikow.
 - **Zelazne zasady wykonawcze:**
-  - **Miekka wskazowka rozmiaru pliku:** orientacyjnie ~200-400 linii kodu (bez sztucznego dzielenia ani sciskania spojnych modulow; twardy limit dotyczy wylacznie `ruff E501 <= 100`).
-  - **Headless-First + SI:** cala fizyka, izolacja, auto-sizing, normy i matematyka podkladu 2D w czystym Pythonie bez importow `tkinter`; zakaz odwrotnej zaleznosci `project/ -> ui/`.
-  - **Minimalizm w kodzie + Tryb Telegraf:** zero docstringow w nowych `.py`/testach, zero komentarzy w skryptach PowerShell, czysty ASCII w `.py` (wyjatki + 1-linijkowe `# FIX: ...` tylko przy nieoczywistych obejsciach), konwencja ASCII-PL w UI, odczyt wycinkowy duzych plikow (>300 linii).
+  - **Miekka wskazowka rozmiaru pliku:** orientacyjnie ~200-400 linii kodu (bez sztucznego dzielenia spojnych modulow; twardy limit dotyczy wylacznie `ruff E501 <= 100`).
+  - **Headless-First + SI:** cala fizyka, hydraulika, auto-dobor, diagnostyka i eksporty danych w czystym Pythonie bez importow `tkinter`; zakaz odwrotnej zaleznosci `project/ -> ui/`.
+  - **Dyscyplina zakresu faz:** zakaz wciagania funkcji z Fazy 4 (izolacja, normy, BOM/OPEX, podklady CAD) podczas realizacji Faz 1-3.
+  - **Minimalizm w kodzie + Tryb Telegraf:** zero docstringow w nowych `.py`/testach, zero komentarzy w skryptach PowerShell, czysty ASCII w `.py`, konwencja ASCII-PL w UI, odczyt wycinkowy duzych plikow (>300 linii).
 
 ## 2. Srodowisko i bramka jakosci
 - **Repozytorium:** `crocens88/coolnet-py` (`main`, Trunk-Based Development).
 - **Pelna bramka:** `.\scripts\check.ps1` (`ruff check .` + `pytest -q -n 4 --dist worksteal` + `python .\tools\sync_map.py --check`).
 - **Mapa kodu AST:** `python .\tools\sync_map.py` -> `docs/mapa_kodu.md`.
-- **Higiena kontekstu do nowych czatow `/boss`:** zalaczaj `docs/status.md`, `docs/mapa_kodu.md` oraz `docs/plan_ramowy.md` (przy planowaniu kolejnego rozdzialu/zeszytu).
+- **Higiena kontekstu do nowych czatow `/boss`:** zalaczaj `docs/status.md`, `docs/mapa_kodu.md` oraz `docs/plan_ramowy.md` (lub aktywny `docs/zeszyt_XX_*.md`).
 
-## 3. Postep kamieni milowych i plan fal (DAG)
+## 3. Postep kamieni milowych i plan 4 Faz
 
-### [DONE] Rozdzial I — Fundament Pre-Alfa (`v0.5.0-prealpha`)
-- **[DONE] Etapy M1-M5:** rdzen fizyki odcinka i dwufazy, solvery sieci drzewiastych, `.coolnet.json` (v1) z `Undo/Redo`, GUI v2 (7 modulow Workbench Switcher, plotno CAD v2, BOM/OPEX).
+### [ARCHIVED / DONE] Epoka prototypowa (`v0.1` -> `v0.8.0-alpha`, `766 passed`)
+- **[DONE] Zeszyty 01-09:** pelny silnik fizyczny (jednostki SI, termodynamika, zeotropy, glikole, katalogi, hydraulika 1-fazowa i 2-fazowa, kryteria chlodnicze, solver sieci drzewiastych, auto-dobor) oraz prototypowe rozszerzenia (izolacja, EN 378/F-gaz/PED, BOM/OPEX, podklad PDF/PNG).
+- **[ARCHIVE TAG]** Stan przed cieciem zamrozony w Git jako `v0.8.0-alpha` (baza referencyjna dla przyszlej Fazy 4).
 
-### [DONE] Rozdzial II — Faza Alfa / Zeszyt 09 (`v0.8.0-alpha`, `766 passed`)
-1. **[DONE] Etap A1 (Fala 1 + Sesja A1-QA):** `core/thermal_insulation.py`, `core/compliance.py`, `ui/underlay_geometry.py`, `ui/quick_pipe_calc.py`, usuniecie `gui_sandbox.py`, in-place update w `SchematicInspectorPanel`.
-2. **[DONE] Etap A2 (Fala 2 + Sesje A2-QA):** `project/element_params.py`, `core/network_sizing.py`, schemat `PROJECT_SCHEMA_VERSION = 2` z migracja `v0/v1 -> v2`, `ui/engineering_cards.py` (in-place), `auto_size_project_zone_si` + przycisk `Auto-dobor sieci` z `Undo/Redo`.
-3. **[DONE] Etap A3B:** `src/coolnet/ui/compliance_panel.py` + integracja `ComplianceModulePanel` (EN 378 / F-gaz UE 2024/573 / PED 2014/68/UE).
-4. **[DONE] Etap A4 (A4.1-A4.4):** `ProjectUnderlaySI`, `ui/underlay_renderer.py` (PNG/JPG/PDF przez `Pillow` + `pypdfium2`, viewport crop <= 4096 px), kalibracja 2-punktowa (`CALIBRATE_UNDERLAY`), miarka wielopunktowa (`MEASURE_RULER`) z przepisywaniem `L` i `Undo/Redo`, odpornosc na brakujacy plik obrazu.
-5. **[DONE] Odbior QA Zeszytu 09:** `tests/test_qa_zeszyt09_acceptance.py` + pelna bramka `766 passed`, `ruff=0`, `sync_map=0`.
+### [TODO] Nowy cykl rozwojowy (4 Fazy wg `docs/plan_ramowy.md`)
+1. **[NEXT] Faza 1 — Ciecie balastu i czysta baza (`v0.9.0-clean`, Zeszyt 10):** odciecie modulow spoza rdzenia termodynamiczno-kinetycznego (izolacja, normy, BOM/OPEX, podklady), odchudzenie modelu projektu z bezpieczna migracja starszych plikow, usuniecie dubli w `ui/` (np. zdublowanego plotna).
+2. **[TODO] Faza 2 — Maksymalny, spojny rdzen termodynamiczno-kinetyczny (`v0.10.0-core`, Zeszyt 11):** powiazanie stref w ramach jednego obiegu, wzmocniony auto-dobor z uzasadnieniem odrzucen, dobor armatury koncowej ($K_v$, dyspozycyjne $\Delta p$), ustrukturyzowany model diagnostyki/alarmow oraz pakiet walidacji krzyzowej.
+3. **[TODO] Faza 3 — Burza mozgow UX i czysty interfejs graficzny (`v1.0.0`, Zeszyt 12):** obowiazkowa sesja projektowa UX przed kodowaniem; dopracowane plotno 2D, podglad czynnikow, przeprojektowany dolny panel alarmow, zapis/odczyt/eksporty.
+4. **[TODO] Faza 4 — Modulowe dokladanie rozszerzen (`v1.1+`, Zeszyty 13+):** pojedyncze wpinanie funkcji na czysty rdzen (priorytet 1: izolacja cieplna i punkt rosy; dalej: normy EN 378/F-gaz/PED, podklad CAD + DXF, BOM/OPEX, wykres log(p)-h i `.exe`).
 
-## 4. Rejestr odlozonych zadan
-1. **[DEFERRED] Etap A5 — Dystrybucja Standalone Windows `CoolNet.exe` (`v0.9.0-alpha`):** `PyInstaller` + test dymny (swiadomie wylaczone z Zeszytu 09).
-2. **[PARKED — opcjonalne] Propozycje optymalizacji `ADR-perf-1..3`:** cache `(fluid, p, s)` i lepkosci zeotropow w `thermo.py`, wczesne odcinanie par `double_riser` w `pipe_sizing.py`/`network_sizing.py`, `canvas.move(...)` przy drag w `canvas_widget.py`.
+## 4. Rejestr funkcji odcietych / odlozonych na Faze 4
+1. **[PHASE 4.1 — priorytet pierwszy]** Izolacja cieplna i punkt rosy (kod referencyjny na tagu `v0.8.0-alpha`).
+2. **[PHASE 4.2]** Zgodnosc normowa EN 378 / F-gaz UE 2024/573 / PED (kod referencyjny na tagu `v0.8.0-alpha`).
+3. **[PHASE 4.3]** Podklad architektoniczny PNG/JPG/PDF, miarka oraz eksport `.DXF`.
+4. **[PHASE 4.4]** Zestawienia BOM, cenniki i analiza OPEX/SPBT.
+5. **[PHASE 4.5]** Wykres log(p)-h, modelowanie sprezarek oraz dystrybucja standalone `CoolNet.exe`.
+6. **[PARKED — opcjonalne]** Propozycje mikro-optymalizacji `ADR-perf-1..3` (cache termodynamiki, odcinanie par `double_riser`, `canvas.move`).
 
 ## 5. Rejestr decyzji architektonicznych (ADR)
-- **ADR-A1-01:** Zamkniecie Pre-Alfy (`v0.5.0-prealpha`), usuniecie `gui_sandbox.py` na rzecz `ui/quick_pipe_calc.py` i in-place update w inspektorze.
-- **ADR-A2-01:** Dedykowane karty parametrow technologicznych dla 7 klas obiektow oraz `network_sizing.py` w czystym `core/` operujacy na `ZoneNetworkSolverInputSI` i zbiorze `locked_edge_ids`.
-- **ADR-A2-02:** Schemat projektu v2 (`engineering` w `Zone`/`Node`/`Edge` z pelna migracja `v0/v1 -> v2`), rownolegla bramka `pytest-xdist` (`-n 4 --dist worksteal`) i odroczenie mikro-optymalizacji `ADR-perf-1..3`.
-- **ADR-A2-03:** Wydzielenie `ui/engineering_cards.py` jako niezaleznego komponentu in-place oraz bezokienkowego mostka `auto_size_project_zone_si` w `project/runner.py`.
-- **ADR-A4-01:** Obsluga podkladow PNG/JPG/PDF przez `Pillow` + `pypdfium2` z wycinaniem widocznego kadru (*viewport crop*).
-- **ADR-A4-02:** Metadane podkladu przechowywane w `ProjectZoneSI.underlay: ProjectUnderlaySI | None = None` w `project/models.py` (z mapowaniem 1:1 do `ui/underlay_geometry.UnderlaySpec2D`), bez cyklu `project/ -> ui/`.
+- **ADR-A1..A4 (historyczne `v0.5`-`v0.8.0-alpha`):** ustanowienie architektury Headless-First + SI, schematu projektu z migracjami, rownoleglej bramki `pytest-xdist` oraz modulu auto-doboru sieci w czystym `core/`.
+- **ADR-RESET-01:** Swiadomy reset porzadkowy po `v0.8.0-alpha` na rzecz 4-fazowego planu. Zamiast pisania od zera lub latania rozproszonego GUI stosujemy ciecie warstwowe w obecnym repozytorium: zachowujemy sprawdzony rdzen termodynamiczno-kinetyczny (`core/` + `catalog/`), odchudzamy `project/`, a docelowe `ui/` projektujemy od nowa w Fazie 3 po wspolnej burzy mozgow. Odciete moduly pozostaja bezpieczne w historii Git pod tagiem `v0.8.0-alpha`.
 
 ## 6. Dokladny nastepny krok
-- Zeszyt 09 (`v0.8.0-alpha`) zamkniety. Wybor kolejnego kierunku:
-  1. Otwarcie **Rozdzialu III (kolejny Zeszyt Tematyczny)** na podstawie `docs/plan_ramowy.md`.
-  2. Realizacja odlozonego **Etapu A5 (`CoolNet.exe` / `v0.9.0-alpha`)**.
+- Otwarcie **Fazy 1 (`v0.9.0-clean`, Zeszyt 10)**: przygotowanie specyfikacji ciecia balastu (dokladna lista plikow, zaleznosci i pol modelu projektu do usuniecia vs zachowania oraz zasady migracji starych plikow projektu) i rozpisanie pierwszej sesji porzadkowej.
