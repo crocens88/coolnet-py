@@ -69,7 +69,7 @@
 - src/coolnet/ui/underlay_renderer.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 59 plikow
+- tests/: 61 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -829,7 +829,7 @@ def sync_edge_elbows_to_bends(zone: ProjectZoneSI, edge_id: str, elbow_snapshot:
 def auto_layout_zone_tree(zone: ProjectZoneSI, *, layer_spacing: float=DEFAULT_LAYOUT_LAYER_SPACING, branch_spacing: float=DEFAULT_LAYOUT_BRANCH_SPACING, grid_step: float=DEFAULT_GRID_STEP, origin: CanvasPoint2D=_DEFAULT_LAYOUT_ORIGIN, only_missing_positions: bool=False) -> ProjectZoneSI
 
 ### src/coolnet/ui/main_window.py
-int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_sizing, coolnet.core.validation, coolnet.project.models, coolnet.project.runner, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.compliance_panel, coolnet.ui.graph_editing, coolnet.ui.module_panels, coolnet.ui.quick_pipe_calc, coolnet.ui.schematic_canvas_v2, coolnet.ui.schematic_panels_v2, coolnet.ui.session_controller, coolnet.ui.underlay_renderer, coolnet.ui.unit_presenter
+int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_sizing, coolnet.core.validation, coolnet.project.models, coolnet.project.runner, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.compliance_panel, coolnet.ui.graph_editing, coolnet.ui.module_panels, coolnet.ui.quick_pipe_calc, coolnet.ui.schematic_canvas_v2, coolnet.ui.schematic_panels_v2, coolnet.ui.session_controller, coolnet.ui.underlay_geometry, coolnet.ui.underlay_renderer, coolnet.ui.unit_presenter
 DEFAULT_WINDOW_TITLE: Final[str] = 'CoolNet-Py'
 DEFAULT_WINDOW_GEOMETRY: Final[str] = '1280x800'
 SNAPSHOT_POLL_INTERVAL_MS: Final[int] = 50
@@ -875,6 +875,10 @@ class CoolNetMainWindow(ttk.Frame)
   def toggle_zone_underlay_visibility(self, visible: bool | None=None) -> bool
   def set_zone_underlay_opacity(self, opacity: float) -> bool
   def remove_zone_underlay(self) -> bool
+  def start_underlay_calibration_tool(self) -> bool
+  def start_measure_ruler_tool(self) -> bool
+  def calibrate_zone_underlay_from_points(self, p1_world: CanvasPoint2D, p2_world: CanvasPoint2D, real_distance_m: float) -> ProjectUnderlaySI
+  def apply_ruler_length_to_selected_edge(self, edge_id: str | None=None) -> float | None
   def select_zone(self, zone_id: str) -> None
   def set_display_preferences(self, new_prefs: DisplayPreferencesSI) -> None
   def set_inspector_field_text(self, field_name: str, new_text: str) -> None
@@ -952,9 +956,9 @@ def compare_material_pipes(form: GuiCalculationInput, material_id: str, repo: Ca
 int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.refrigeration_diag, coolnet.project.models, coolnet.ui.canvas_geometry, coolnet.ui.canvas_widget, coolnet.ui.graph_editing, coolnet.ui.session_controller, coolnet.ui.underlay_geometry, coolnet.ui.underlay_renderer, coolnet.ui.unit_presenter, coolnet.ui.workbench_helpers
 class SchematicCanvasV2Error(ValueError)
 class ColorSchemeMode(StrEnum): DIAGNOSTIC='diagnostic', ZONE='zone'
-class EditorToolMode(StrEnum): SELECT='select', PLACE_NODE='place_node', DRAW_EDGE='draw_edge'
+class EditorToolMode(StrEnum): SELECT='select', PLACE_NODE='place_node', DRAW_EDGE='draw_edge', CALIBRATE_UNDERLAY='calibrate_underlay', MEASURE_RULER='measure_ruler'
 class SchematicCanvasV2(ttk.Frame)
-  def __init__(self, master: tk.Misc, session: ProjectSessionController, catalog_repo: CatalogRepository, *, width: int=800, height: int=560, grid_step: float=DEFAULT_GRID_STEP, snap_to_grid: bool=True, show_grid: bool=True, on_selection_changed: Callable[[SessionSelectionState], None] | None=None, on_project_mutated: Callable[[], None] | None=None, on_open_in_quick_pipe: Callable[[str], None] | None=None, on_open_in_fittings: Callable[[str], None] | None=None, on_status_message: Callable[[str], None] | None=None) -> None
+  def __init__(self, master: tk.Misc, session: ProjectSessionController, catalog_repo: CatalogRepository, *, width: int=800, height: int=560, grid_step: float=DEFAULT_GRID_STEP, snap_to_grid: bool=True, show_grid: bool=True, on_selection_changed: Callable[[SessionSelectionState], None] | None=None, on_project_mutated: Callable[[], None] | None=None, on_open_in_quick_pipe: Callable[[str], None] | None=None, on_open_in_fittings: Callable[[str], None] | None=None, on_status_message: Callable[[str], None] | None=None, on_calibration_points_selected: Callable[[CanvasPoint2D, CanvasPoint2D], None] | None=None, on_ruler_updated: Callable[[RulerMeasurement2D | None], None] | None=None) -> None
   @property def last_underlay_frame(self) -> RenderedUnderlayFrame | None
   def destroy(self) -> None
   @property def canvas(self) -> tk.Canvas
@@ -966,7 +970,16 @@ class SchematicCanvasV2(ttk.Frame)
   @property def snap_to_grid(self) -> bool
   @property def is_dragging(self) -> bool
   @property def active_tooltip_text(self) -> str | None
+  @property def calibration_points_world(self) -> tuple[CanvasPoint2D, ...]
+  @property def ruler_points_world(self) -> tuple[CanvasPoint2D, ...]
+  @property def ruler_measurement(self) -> RulerMeasurement2D | None
   def set_tool_select(self) -> None
+  def set_tool_calibrate_underlay(self) -> None
+  def set_tool_measure_ruler(self) -> None
+  def clear_calibration_points(self) -> None
+  def clear_ruler(self) -> None
+  def apply_underlay_calibration(self, real_distance_m: float, *, p1_world: CanvasPoint2D | None=None, p2_world: CanvasPoint2D | None=None) -> ProjectUnderlaySI
+  def apply_ruler_length_to_selected_edge(self, edge_id: str | None=None) -> float
   def set_tool_place_node(self, symbol: SchematicSymbolKind) -> None
   def set_tool_draw_edge(self, source_node_id: str | None=None) -> None
   def set_color_scheme(self, mode: ColorSchemeMode) -> None

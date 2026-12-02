@@ -15,6 +15,7 @@ from coolnet.catalog.repository import CatalogRepository
 from coolnet.core.network_sizing import NetworkSizingError, NetworkSizingResultSI
 from coolnet.core.validation import ValidationSeverity
 from coolnet.project.models import (
+    CanvasPoint2D,
     CoolNetProjectSI,
     DisplayPreferencesSI,
     ProjectUnderlaySI,
@@ -47,7 +48,11 @@ from coolnet.ui.module_panels import (
     to_ascii_pl,
 )
 from coolnet.ui.quick_pipe_calc import GuiCalculationOutput
-from coolnet.ui.schematic_canvas_v2 import ColorSchemeMode, SchematicCanvasV2
+from coolnet.ui.schematic_canvas_v2 import (
+    ColorSchemeMode,
+    SchematicCanvasV2,
+    SchematicCanvasV2Error,
+)
 from coolnet.ui.schematic_panels_v2 import (
     SchematicBottomTablesPanel,
     SchematicInspectorPanel,
@@ -60,6 +65,10 @@ from coolnet.ui.session_controller import (
     RecoveryChoice,
     SessionSelectionState,
     inspect_project_recovery,
+)
+from coolnet.ui.underlay_geometry import (
+    RulerMeasurement2D,
+    UnderlayGeometryError,
 )
 from coolnet.ui.underlay_renderer import (
     UnderlayRenderStatus,
@@ -615,6 +624,39 @@ class CoolNetMainWindow(ttk.Frame):
         )
         self._underlay_remove_btn.pack(side=tk.LEFT, padx=(6, 2))
 
+        ttk.Separator(underlay_bar, orient=tk.VERTICAL).pack(
+            side=tk.LEFT,
+            fill=tk.Y,
+            padx=6,
+        )
+        self._underlay_calibrate_btn = ttk.Button(
+            underlay_bar,
+            text="Kalibruj skale",
+            command=self._on_calibrate_underlay_tool,
+        )
+        self._underlay_calibrate_btn.pack(side=tk.LEFT, padx=2)
+
+        self._underlay_ruler_btn = ttk.Button(
+            underlay_bar,
+            text="Miarka",
+            command=self._on_measure_ruler_tool,
+        )
+        self._underlay_ruler_btn.pack(side=tk.LEFT, padx=2)
+
+        self._underlay_apply_len_btn = ttk.Button(
+            underlay_bar,
+            text="Przepisz L",
+            command=self._on_apply_ruler_length,
+        )
+        self._underlay_apply_len_btn.pack(side=tk.LEFT, padx=2)
+
+        self._underlay_scale_var = tk.StringVar(value="Skala: brak")
+        self._underlay_scale_label = ttk.Label(
+            underlay_bar,
+            textvariable=self._underlay_scale_var,
+        )
+        self._underlay_scale_label.pack(side=tk.LEFT, padx=(8, 2))
+
         vertical_pane = ttk.PanedWindow(parent, orient=tk.VERTICAL)
         vertical_pane.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
@@ -632,6 +674,8 @@ class CoolNetMainWindow(ttk.Frame):
             on_open_in_quick_pipe=self._on_open_edge_in_quick_pipe,
             on_open_in_fittings=self._on_open_edge_in_fittings,
             on_status_message=self._set_status,
+            on_calibration_points_selected=self._on_canvas_calibration_points_selected,
+            on_ruler_updated=self._on_canvas_ruler_updated,
         )
         upper_pane.add(self._canvas_widget, weight=3)
 
@@ -911,11 +955,42 @@ class CoolNetMainWindow(ttk.Frame):
         self._underlay_opacity_combo.configure(
             state="readonly" if has_underlay else "disabled"
         )
+        self._underlay_calibrate_btn.configure(
+            state="normal" if has_underlay else "disabled"
+        )
+        self._underlay_ruler_btn.configure(
+            state="normal" if has_zone else "disabled"
+        )
+        measurement = (
+            self._canvas_widget.ruler_measurement
+            if hasattr(self, "_canvas_widget")
+            else None
+        )
+        can_apply_len = (
+            measurement is not None
+            and measurement.is_calibrated
+            and measurement.total_physical_length_m is not None
+        )
+        self._underlay_apply_len_btn.configure(
+            state="normal" if can_apply_len else "disabled"
+        )
         if has_underlay and zone is not None and zone.underlay is not None:
             pct = int(round(zone.underlay.opacity * 100.0))
             self._underlay_opacity_var.set(f"{pct}%")
+            scale = zone.underlay.meters_per_world_unit
+            scale_txt = (
+                f"Skala: {scale:.4g} m/jedn."
+                if scale is not None
+                else "Skala: nieskalibrowany"
+            )
+            if can_apply_len and measurement is not None:
+                scale_txt += (
+                    f" | Miarka: {measurement.total_physical_length_m:.2f} m"
+                )
+            self._underlay_scale_var.set(scale_txt)
         else:
             self._underlay_opacity_var.set("55%")
+            self._underlay_scale_var.set("Skala: brak")
 
     def load_zone_underlay(
         self,
@@ -1080,6 +1155,83 @@ class CoolNetMainWindow(ttk.Frame):
 
     def _on_remove_underlay(self) -> None:
         self.remove_zone_underlay()
+
+    def start_underlay_calibration_tool(self) -> bool:
+        try:
+            self._canvas_widget.set_tool_calibrate_underlay()
+        except SchematicCanvasV2Error as exc:
+            self._set_status(to_ascii_pl(str(exc)))
+            return False
+        return True
+
+    def start_measure_ruler_tool(self) -> bool:
+        self._canvas_widget.set_tool_measure_ruler()
+        self._sync_underlay_controls()
+        return True
+
+    def calibrate_zone_underlay_from_points(
+        self,
+        p1_world: CanvasPoint2D,
+        p2_world: CanvasPoint2D,
+        real_distance_m: float,
+    ) -> ProjectUnderlaySI:
+        updated = self._canvas_widget.apply_underlay_calibration(
+            real_distance_m,
+            p1_world=p1_world,
+            p2_world=p2_world,
+        )
+        self.refresh_all_views()
+        return updated
+
+    def apply_ruler_length_to_selected_edge(
+        self,
+        edge_id: str | None = None,
+    ) -> float | None:
+        try:
+            length_m = self._canvas_widget.apply_ruler_length_to_selected_edge(
+                edge_id=edge_id
+            )
+        except SchematicCanvasV2Error as exc:
+            self._set_status(to_ascii_pl(str(exc)))
+            return None
+        self.refresh_all_views()
+        return length_m
+
+    def _on_calibrate_underlay_tool(self) -> None:
+        self.start_underlay_calibration_tool()
+
+    def _on_measure_ruler_tool(self) -> None:
+        self.start_measure_ruler_tool()
+
+    def _on_apply_ruler_length(self) -> None:
+        self.apply_ruler_length_to_selected_edge()
+
+    def _on_canvas_calibration_points_selected(
+        self,
+        p1: CanvasPoint2D,
+        p2: CanvasPoint2D,
+    ) -> None:
+        dist = simpledialog.askfloat(
+            "Kalibracja podkladu",
+            "Podaj rzeczywista odleglosc miedzy punktami [m]:",
+            minvalue=1e-6,
+            parent=self,
+        )
+        if dist is None:
+            self._canvas_widget.clear_calibration_points()
+            self._canvas_widget.set_tool_select()
+            return
+        try:
+            self.calibrate_zone_underlay_from_points(p1, p2, dist)
+        except (UnderlayGeometryError, SchematicCanvasV2Error) as exc:
+            self._set_status(to_ascii_pl(str(exc)))
+            self._canvas_widget.clear_calibration_points()
+
+    def _on_canvas_ruler_updated(
+        self,
+        _measurement: RulerMeasurement2D | None,
+    ) -> None:
+        self._sync_underlay_controls()
 
     def _sync_zone_selector(
         self,

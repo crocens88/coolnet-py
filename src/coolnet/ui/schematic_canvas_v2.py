@@ -52,7 +52,12 @@ from coolnet.ui.graph_editing import (
     split_edge_with_node,
 )
 from coolnet.ui.session_controller import ProjectSessionController, SessionSelectionState
-from coolnet.ui.underlay_geometry import UnderlaySpec2D
+from coolnet.ui.underlay_geometry import (
+    RulerMeasurement2D,
+    UnderlaySpec2D,
+    calibrate_underlay_from_two_points,
+    measure_polyline_length,
+)
 from coolnet.ui.underlay_renderer import (
     RenderedUnderlayFrame,
     UnderlayCanvasRenderer,
@@ -78,6 +83,8 @@ _CANVAS_BG: Final[str] = "#F8FAFC"
 _GRID_COLOR: Final[str] = "#E2E8F0"
 _SELECT_COLOR: Final[str] = "#0284C7"
 _LABEL_TEXT_COLOR: Final[str] = "#0F172A"
+_CALIBRATION_COLOR: Final[str] = "#EA580C"
+_RULER_COLOR: Final[str] = "#059669"
 _ZONE_PALETTE: Final[dict[PipelineZone, str]] = {
     PipelineZone.SUCTION: "#2563EB",
     PipelineZone.DISCHARGE: "#DC2626",
@@ -105,6 +112,8 @@ class EditorToolMode(StrEnum):
     SELECT = "select"
     PLACE_NODE = "place_node"
     DRAW_EDGE = "draw_edge"
+    CALIBRATE_UNDERLAY = "calibrate_underlay"
+    MEASURE_RULER = "measure_ruler"
 
 
 def _require_finite(value: float, name: str, *, positive: bool = False) -> float:
@@ -223,6 +232,10 @@ class SchematicCanvasV2(ttk.Frame):
         on_open_in_quick_pipe: Callable[[str], None] | None = None,
         on_open_in_fittings: Callable[[str], None] | None = None,
         on_status_message: Callable[[str], None] | None = None,
+        on_calibration_points_selected: (
+            Callable[[CanvasPoint2D, CanvasPoint2D], None] | None
+        ) = None,
+        on_ruler_updated: Callable[[RulerMeasurement2D | None], None] | None = None,
     ) -> None:
         w_val = int(_require_finite(width, "width", positive=True))
         h_val = int(_require_finite(height, "height", positive=True))
@@ -240,6 +253,8 @@ class SchematicCanvasV2(ttk.Frame):
         self._on_open_in_quick_pipe = on_open_in_quick_pipe
         self._on_open_in_fittings = on_open_in_fittings
         self._on_status_message = on_status_message
+        self._on_calibration_points_selected = on_calibration_points_selected
+        self._on_ruler_updated = on_ruler_updated
 
         self._camera = Camera2D()
         self._tool_mode = EditorToolMode.SELECT
@@ -247,6 +262,8 @@ class SchematicCanvasV2(ttk.Frame):
         self._color_scheme = ColorSchemeMode.DIAGNOSTIC
         self._draw_edge_source_id: str | None = None
         self._hover_world: CanvasPoint2D | None = None
+        self._calibration_points_world: list[CanvasPoint2D] = []
+        self._ruler_points_world: list[CanvasPoint2D] = []
         self._active_tooltip_text: str | None = None
         self._space_pressed = False
 
@@ -336,14 +353,186 @@ class SchematicCanvasV2(ttk.Frame):
     def active_tooltip_text(self) -> str | None:
         return self._active_tooltip_text
 
+    @property
+    def calibration_points_world(self) -> tuple[CanvasPoint2D, ...]:
+        return tuple(self._calibration_points_world)
+
+    @property
+    def ruler_points_world(self) -> tuple[CanvasPoint2D, ...]:
+        return tuple(self._ruler_points_world)
+
+    @property
+    def ruler_measurement(self) -> RulerMeasurement2D | None:
+        if len(self._ruler_points_world) < 2:
+            return None
+        zone = self._get_active_zone()
+        scale = (
+            zone.underlay.meters_per_world_unit
+            if zone is not None and zone.underlay is not None
+            else None
+        )
+        return measure_polyline_length(
+            self._ruler_points_world,
+            meters_per_world_unit=scale,
+        )
+
     def set_tool_select(self) -> None:
         self._reset_drag_state()
         self._tool_mode = EditorToolMode.SELECT
         self._active_palette_symbol = None
         self._draw_edge_source_id = None
+        self._calibration_points_world.clear()
+        self._hover_world = None
         self._canvas.configure(cursor="arrow")
         self._emit_status("Tryb: zaznaczanie (SELECT)")
         self.redraw()
+
+    def set_tool_calibrate_underlay(self) -> None:
+        zone = self._get_active_zone()
+        if zone is None or zone.underlay is None:
+            raise SchematicCanvasV2Error("Aktywna strefa nie ma podkladu.")
+        self._reset_drag_state()
+        self._tool_mode = EditorToolMode.CALIBRATE_UNDERLAY
+        self._active_palette_symbol = None
+        self._draw_edge_source_id = None
+        self._calibration_points_world.clear()
+        self._hover_world = None
+        self._canvas.configure(cursor="crosshair")
+        self._emit_status(
+            "Tryb: kalibracja podkladu - wskaz 2 punkty o znanej odleglosci"
+        )
+        self.redraw()
+
+    def set_tool_measure_ruler(self) -> None:
+        self._reset_drag_state()
+        self._tool_mode = EditorToolMode.MEASURE_RULER
+        self._active_palette_symbol = None
+        self._draw_edge_source_id = None
+        self._calibration_points_world.clear()
+        self._ruler_points_world.clear()
+        self._hover_world = None
+        self._canvas.configure(cursor="crosshair")
+        self._emit_status(
+            "Tryb: miarka - klikaj kolejne punkty pomiaru (Esc konczy)"
+        )
+        self._notify_ruler_updated()
+        self.redraw()
+
+    def clear_calibration_points(self) -> None:
+        self._calibration_points_world.clear()
+        self._hover_world = None
+        self.redraw()
+
+    def clear_ruler(self) -> None:
+        self._ruler_points_world.clear()
+        self._hover_world = None
+        self._notify_ruler_updated()
+        self.redraw()
+
+    def apply_underlay_calibration(
+        self,
+        real_distance_m: float,
+        *,
+        p1_world: CanvasPoint2D | None = None,
+        p2_world: CanvasPoint2D | None = None,
+    ) -> ProjectUnderlaySI:
+        zone = self._get_active_zone()
+        if zone is None or zone.underlay is None:
+            raise SchematicCanvasV2Error("Aktywna strefa nie ma podkladu.")
+        if p1_world is None or p2_world is None:
+            if len(self._calibration_points_world) < 2:
+                raise SchematicCanvasV2Error(
+                    "Wymagane sa 2 punkty kalibracji na podkladzie."
+                )
+            pt1, pt2 = (
+                self._calibration_points_world[0],
+                self._calibration_points_world[1],
+            )
+        else:
+            pt1, pt2 = p1_world, p2_world
+        calibrated_spec = calibrate_underlay_from_two_points(
+            _underlay_to_spec(zone.underlay),
+            pt1,
+            pt2,
+            real_distance_m,
+        )
+        updated_underlay = dataclasses.replace(
+            zone.underlay,
+            meters_per_world_unit=calibrated_spec.meters_per_world_unit,
+        )
+        self._session.apply_zone_edit(
+            zone.zone_id,
+            lambda z: dataclasses.replace(z, underlay=updated_underlay),
+            "Kalibracja skali podkladu",
+        )
+        self._calibration_points_world.clear()
+        self._hover_world = None
+        self._tool_mode = EditorToolMode.SELECT
+        self._canvas.configure(cursor="arrow")
+        self._notify_mutated()
+        self._notify_ruler_updated()
+        scale_val = calibrated_spec.meters_per_world_unit
+        self._emit_status(f"Skalibrowano podklad: {scale_val:.6g} m/jedn.")
+        self.redraw()
+        return updated_underlay
+
+    def apply_ruler_length_to_selected_edge(
+        self,
+        edge_id: str | None = None,
+    ) -> float:
+        zone = self._get_active_zone()
+        if zone is None:
+            raise SchematicCanvasV2Error("Brak aktywnej strefy.")
+        measurement = self.ruler_measurement
+        if measurement is None:
+            raise SchematicCanvasV2Error(
+                "Miarka wymaga co najmniej 2 punktow pomiaru."
+            )
+        if (
+            not measurement.is_calibrated
+            or measurement.total_physical_length_m is None
+        ):
+            raise SchematicCanvasV2Error(
+                "Podklad musi byc skalibrowany przed przepisaniem dlugosci L."
+            )
+        length_m = measurement.total_physical_length_m
+        if length_m <= 0.0:
+            raise SchematicCanvasV2Error(
+                "Zmierzona dlugosc miarki musi byc dodatnia."
+            )
+        target_id = edge_id
+        if target_id is None:
+            sel_edges = _sel_edge_ids(self._session.selection)
+            if len(sel_edges) != 1:
+                raise SchematicCanvasV2Error(
+                    "Zaznacz dokladnie jeden odcinek rury."
+                )
+            target_id = sel_edges[0]
+        if all(e.edge_id != target_id for e in zone.edges):
+            raise SchematicCanvasV2Error(f"Brak odcinka: {target_id!r}")
+
+        def _set_len_op(z: ProjectZoneSI) -> ProjectZoneSI:
+            edge = z.get_edge(target_id)
+            return upsert_zone_edge(
+                z,
+                dataclasses.replace(edge, length_m=length_m),
+            )
+
+        self._session.apply_zone_edit(
+            zone.zone_id,
+            _set_len_op,
+            "Przepisanie dlugosci L z miarki",
+        )
+        self._notify_mutated()
+        self._emit_status(
+            f"Przepisano dlugosc L = {length_m:.3f} m na odcinek {target_id}."
+        )
+        self.redraw()
+        return length_m
+
+    def _notify_ruler_updated(self) -> None:
+        if self._on_ruler_updated is not None:
+            self._on_ruler_updated(self.ruler_measurement)
 
     def set_tool_place_node(self, symbol: SchematicSymbolKind) -> None:
         try:
@@ -639,6 +828,63 @@ class SchematicCanvasV2(ttk.Frame):
         if zone is None:
             return HitTestResult(kind=HitTargetKind.NONE)
 
+        if self._tool_mode == EditorToolMode.CALIBRATE_UNDERLAY:
+            raw_w = screen_to_world(self._camera, scr_pt)
+            if len(self._calibration_points_world) >= 2:
+                self._calibration_points_world.clear()
+            self._calibration_points_world.append(raw_w)
+            self._hover_world = raw_w
+            if len(self._calibration_points_world) == 1:
+                self._emit_status("Kalibracja: wskaz drugi punkt na podkladzie")
+                self.redraw()
+            else:
+                p1, p2 = (
+                    self._calibration_points_world[0],
+                    self._calibration_points_world[1],
+                )
+                self._emit_status(
+                    "Kalibracja: wskazano 2 punkty - podaj odleglosc [m]"
+                )
+                self.redraw()
+                if self._on_calibration_points_selected is not None:
+                    self._on_calibration_points_selected(p1, p2)
+            return HitTestResult(
+                kind=HitTargetKind.NONE,
+                projected_world=raw_w,
+                distance_world=0.0,
+            )
+
+        if self._tool_mode == EditorToolMode.MEASURE_RULER:
+            raw_w = screen_to_world(self._camera, scr_pt)
+            pt = (
+                snap_angle_45(self._ruler_points_world[-1], raw_w)
+                if shift and self._ruler_points_world
+                else raw_w
+            )
+            self._ruler_points_world.append(pt)
+            self._hover_world = pt
+            measurement = self.ruler_measurement
+            if measurement is not None:
+                if (
+                    measurement.is_calibrated
+                    and measurement.total_physical_length_m is not None
+                ):
+                    self._emit_status(
+                        f"Miarka: L = {measurement.total_physical_length_m:.3f} m"
+                    )
+                else:
+                    self._emit_status(
+                        f"Miarka: {measurement.total_world_length:.1f} jedn. "
+                        "(podklad nieskalibrowany)"
+                    )
+            self._notify_ruler_updated()
+            self.redraw()
+            return HitTestResult(
+                kind=HitTargetKind.NONE,
+                projected_world=pt,
+                distance_world=0.0,
+            )
+
         if self._tool_mode == EditorToolMode.PLACE_NODE and self._active_palette_symbol is not None:
             raw_world = screen_to_world(self._camera, scr_pt)
             pos = snap_point_to_grid(raw_world, self._grid_step, enabled=self._snap_to_grid)
@@ -784,6 +1030,27 @@ class SchematicCanvasV2(ttk.Frame):
             return
 
         zone = self._get_active_zone()
+        if (
+            self._tool_mode == EditorToolMode.CALIBRATE_UNDERLAY
+            and len(self._calibration_points_world) == 1
+        ):
+            self._hover_world = screen_to_world(self._camera, scr_pt)
+            self.redraw()
+            return
+
+        if (
+            self._tool_mode == EditorToolMode.MEASURE_RULER
+            and len(self._ruler_points_world) >= 1
+        ):
+            raw_w = screen_to_world(self._camera, scr_pt)
+            self._hover_world = (
+                snap_angle_45(self._ruler_points_world[-1], raw_w)
+                if shift
+                else raw_w
+            )
+            self.redraw()
+            return
+
         if (
             self._tool_mode == EditorToolMode.DRAW_EDGE
             and self._draw_edge_source_id is not None
@@ -1032,7 +1299,109 @@ class SchematicCanvasV2(ttk.Frame):
                     tags=("draw_edge_preview",),
                 )
 
+        self._draw_underlay_tools_overlay()
         self._lower_underlay_if_rendered()
+
+    def _draw_underlay_tools_overlay(self) -> None:
+        if self._calibration_points_world:
+            scr_pts = [
+                world_to_screen(self._camera, pt)
+                for pt in self._calibration_points_world
+            ]
+            for pt in scr_pts:
+                self._canvas.create_oval(
+                    pt.x - 5.0,
+                    pt.y - 5.0,
+                    pt.x + 5.0,
+                    pt.y + 5.0,
+                    outline=_CALIBRATION_COLOR,
+                    width=2.0,
+                    tags=("calibration_overlay",),
+                )
+            if len(scr_pts) == 2:
+                self._canvas.create_line(
+                    scr_pts[0].x,
+                    scr_pts[0].y,
+                    scr_pts[1].x,
+                    scr_pts[1].y,
+                    fill=_CALIBRATION_COLOR,
+                    width=2.0,
+                    tags=("calibration_overlay",),
+                )
+            elif (
+                len(scr_pts) == 1
+                and self._tool_mode == EditorToolMode.CALIBRATE_UNDERLAY
+                and self._hover_world is not None
+            ):
+                hp = world_to_screen(self._camera, self._hover_world)
+                self._canvas.create_line(
+                    scr_pts[0].x,
+                    scr_pts[0].y,
+                    hp.x,
+                    hp.y,
+                    fill=_CALIBRATION_COLOR,
+                    width=2.0,
+                    dash=(5, 3),
+                    tags=("calibration_overlay",),
+                )
+
+        if self._ruler_points_world:
+            scr_pts = [
+                world_to_screen(self._camera, pt) for pt in self._ruler_points_world
+            ]
+            for pt in scr_pts:
+                self._canvas.create_oval(
+                    pt.x - 4.0,
+                    pt.y - 4.0,
+                    pt.x + 4.0,
+                    pt.y + 4.0,
+                    fill=_RULER_COLOR,
+                    outline=_RULER_COLOR,
+                    tags=("ruler_overlay",),
+                )
+            if len(scr_pts) >= 2:
+                coords: list[float] = []
+                for pt in scr_pts:
+                    coords.extend((pt.x, pt.y))
+                self._canvas.create_line(
+                    *coords,
+                    fill=_RULER_COLOR,
+                    width=2.5,
+                    tags=("ruler_overlay",),
+                )
+                measurement = self.ruler_measurement
+                if measurement is not None:
+                    label_text = (
+                        f"L = {measurement.total_physical_length_m:.2f} m"
+                        if measurement.is_calibrated
+                        and measurement.total_physical_length_m is not None
+                        else f"L = {measurement.total_world_length:.1f} jedn."
+                    )
+                    last_pt = scr_pts[-1]
+                    self._canvas.create_text(
+                        last_pt.x + 10.0,
+                        last_pt.y - 12.0,
+                        text=label_text,
+                        fill=_RULER_COLOR,
+                        anchor="w",
+                        font=("TkDefaultFont", 9, "bold"),
+                        tags=("ruler_overlay",),
+                    )
+            if (
+                self._tool_mode == EditorToolMode.MEASURE_RULER
+                and self._hover_world is not None
+            ):
+                hp = world_to_screen(self._camera, self._hover_world)
+                self._canvas.create_line(
+                    scr_pts[-1].x,
+                    scr_pts[-1].y,
+                    hp.x,
+                    hp.y,
+                    fill=_RULER_COLOR,
+                    width=2.0,
+                    dash=(4, 3),
+                    tags=("ruler_overlay",),
+                )
 
     def _render_zone_underlay(
         self,
