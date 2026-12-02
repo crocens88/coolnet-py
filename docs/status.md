@@ -6,7 +6,7 @@
 - **Zelazne zasady wykonawcze:**
   - **Miekka wskazowka rozmiaru pliku:** orientacyjnie ~200-400 linii kodu (bez sztucznego dzielenia spojnych modulow; twardy limit dotyczy wylacznie `ruff E501 <= 100`).
   - **Headless-First + SI:** cala fizyka, hydraulika, auto-dobor, diagnostyka i eksporty danych w czystym Pythonie bez importow `tkinter`; zakaz odwrotnej zaleznosci `project/ -> ui/`.
-  - **Dyscyplina zakresu faz:** zakaz wciagania funkcji z Fazy 4 (izolacja, normy, BOM/OPEX, podklady CAD) podczas realizacji Faz 1-3.
+  - **Dyscyplina zakresu faz:** zakaz wciagania funkcji z Fazy 4 (izolacja, normy, BOM/OPEX, eksport DXF) podczas realizacji Faz 1-3; podklad architektoniczny PDF/PNG z kalibracja i miarka zostaje w czystej bazie.
   - **Minimalizm w kodzie + Tryb Telegraf:** zero docstringow w nowych `.py`/testach, zero komentarzy w skryptach PowerShell, czysty ASCII w `.py`, konwencja ASCII-PL w UI, odczyt wycinkowy duzych plikow (>300 linii).
 
 ## 2. Srodowisko i bramka jakosci
@@ -22,7 +22,7 @@
 - **[ARCHIVE TAG]** Stan przed cieciem zamrozony w Git jako `v0.8.0-alpha` (baza referencyjna dla przyszlej Fazy 4).
 
 ### [TODO] Nowy cykl rozwojowy (4 Fazy wg `docs/plan_ramowy.md`)
-1. **[NEXT] Faza 1 — Ciecie balastu i czysta baza (`v0.9.0-clean`, Zeszyt 10):** odciecie modulow spoza rdzenia termodynamiczno-kinetycznego (izolacja, normy, BOM/OPEX, podklady), odchudzenie modelu projektu z bezpieczna migracja starszych plikow, usuniecie dubli w `ui/` (np. zdublowanego plotna).
+1. **[READY] Faza 1 — Ciecie balastu i czysta baza (`v0.9.0-clean`, `docs/zeszyt_10_ciecie_balastu.md`):** odciecie izolacji, norm i BOM/OPEX, zachowanie podkladu PDF/PNG z kalibracja i miarka oraz recznego `ambient_heat_w`, cicha migracja projektu do `v3`, usuniecie plotna v1 i redukcja UI do 3 zakladek (`network`, `quick_pipe`, `fluid`).
 2. **[TODO] Faza 2 — Maksymalny, spojny rdzen termodynamiczno-kinetyczny (`v0.10.0-core`, Zeszyt 11):** powiazanie stref w ramach jednego obiegu, wzmocniony auto-dobor z uzasadnieniem odrzucen, dobor armatury koncowej ($K_v$, dyspozycyjne $\Delta p$), ustrukturyzowany model diagnostyki/alarmow oraz pakiet walidacji krzyzowej.
 3. **[TODO] Faza 3 — Burza mozgow UX i czysty interfejs graficzny (`v1.0.0`, Zeszyt 12):** obowiazkowa sesja projektowa UX przed kodowaniem; dopracowane plotno 2D, podglad czynnikow, przeprojektowany dolny panel alarmow, zapis/odczyt/eksporty.
 4. **[TODO] Faza 4 — Modulowe dokladanie rozszerzen (`v1.1+`, Zeszyty 13+):** pojedyncze wpinanie funkcji na czysty rdzen (priorytet 1: izolacja cieplna i punkt rosy; dalej: normy EN 378/F-gaz/PED, podklad CAD + DXF, BOM/OPEX, wykres log(p)-h i `.exe`).
@@ -30,7 +30,7 @@
 ## 4. Rejestr funkcji odcietych / odlozonych na Faze 4
 1. **[PHASE 4.1 — priorytet pierwszy]** Izolacja cieplna i punkt rosy (kod referencyjny na tagu `v0.8.0-alpha`).
 2. **[PHASE 4.2]** Zgodnosc normowa EN 378 / F-gaz UE 2024/573 / PED (kod referencyjny na tagu `v0.8.0-alpha`).
-3. **[PHASE 4.3]** Podklad architektoniczny PNG/JPG/PDF, miarka oraz eksport `.DXF`.
+3. **[PHASE 4.3]** Integracja CAD podkladu (automatyczna dlugosc z geometrii 2D + pionow $\Delta z$) oraz wielowarstwowy eksport `.DXF` (sam podklad PNG/JPG/PDF z kalibracja i miarka zostaje w bazie `v0.9.0-clean`).
 4. **[PHASE 4.4]** Zestawienia BOM, cenniki i analiza OPEX/SPBT.
 5. **[PHASE 4.5]** Wykres log(p)-h, modelowanie sprezarek oraz dystrybucja standalone `CoolNet.exe`.
 6. **[PARKED — opcjonalne]** Propozycje mikro-optymalizacji `ADR-perf-1..3` (cache termodynamiki, odcinanie par `double_riser`, `canvas.move`).
@@ -38,6 +38,7 @@
 ## 5. Rejestr decyzji architektonicznych (ADR)
 - **ADR-A1..A4 (historyczne `v0.5`-`v0.8.0-alpha`):** ustanowienie architektury Headless-First + SI, schematu projektu z migracjami, rownoleglej bramki `pytest-xdist` oraz modulu auto-doboru sieci w czystym `core/`.
 - **ADR-RESET-01:** Swiadomy reset porzadkowy po `v0.8.0-alpha` na rzecz 4-fazowego planu. Zamiast pisania od zera lub latania rozproszonego GUI stosujemy ciecie warstwowe w obecnym repozytorium: zachowujemy sprawdzony rdzen termodynamiczno-kinetyczny (`core/` + `catalog/`), odchudzamy `project/`, a docelowe `ui/` projektujemy od nowa w Fazie 3 po wspolnej burzy mozgow. Odciete moduly pozostaja bezpieczne w historii Git pod tagiem `v0.8.0-alpha`.
+- **ADR-RESET-02 (Zeszyt 10):** Decyzje zakresowe dla Fazy 1: (1) podklad architektoniczny PNG/JPG/PDF z kalibracja 2-punktowa i miarka oraz zaleznosci `Pillow`/`pypdfium2` zostaja w bazie glownej `v0.9.0-clean`; (2) na odcinku zostaje reczne pole `ambient_heat_w` (`0.0 W` domyslnie) bez modelu otulin i punktu rosy; (3) migracja `v0..v2 -> v3` przebiega po cichu; (4) powloka UI zostaje zawezona do 3 modulow (`network` jako widok domyslny, `quick_pipe`, `fluid`).
 
 ## 6. Dokladny nastepny krok
-- Otwarcie **Fazy 1 (`v0.9.0-clean`, Zeszyt 10)**: przygotowanie specyfikacji ciecia balastu (dokladna lista plikow, zaleznosci i pol modelu projektu do usuniecia vs zachowania oraz zasady migracji starych plikow projektu) i rozpisanie pierwszej sesji porzadkowej.
+- **Zeszyt 10 (`docs/zeszyt_10_ciecie_balastu.md`) zatwierdzony i zapisany** (3 sesje z rownoleglymi sciezkami Programistow A/B i bramka QA). Kolejny krok: opracowanie Zeszytu 11 (Faza 2) lub start realizacji Sesji 1 Zeszytu 10.

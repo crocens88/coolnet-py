@@ -17,7 +17,7 @@ Po etapie szybkiego prototypowania (`v0.1`–`v0.8.0-alpha`), w którym w jednym
 
 ## 2. Punkt wyjścia i Zamrożone Archiwum (`v0.8.0-alpha`)
 * **Sprawdzony fundament obliczeniowy (dziedziczony bezpośrednio):** rdzeń konwersji jednostek ($p_{\text{abs}}/p_{\text{wzgl}}$, $T/\Delta T$), termodynamika czynników jednorodnych, zeotropowych i nadkrytycznych, tablice offline, obliczanie własności wody i glikoli (MEG/MPG), katalogi fabryczne i użytkownika, hydraulika jednofazowa (ściśliwa i nieściśliwa), przepływ dwufazowy, kryteria chłodnicze ($\Delta T_{\text{sat}}$, detekcja *flash gas*, porywanie oleju, piony podwójne), solver sieci drzewiastych oraz silnik automatycznego doboru średnic.
-* **Zamrożony magazyn funkcji (`v0.8.0-alpha` w historii Git):** wcześniej zaimplementowane moduły izolacji cieplnej, zgodności normowej (EN 378 / F-gaz / PED), podkładów architektonicznych z miarką oraz zestawień BOM/OPEX pozostają bezpiecznie zapisane w historii repozytorium. W Fazie 1 są odcinane od aktywnej aplikacji, aby oczyścić architekturę, a w Fazie 4 stanowią gotową bazę merytoryczną do ponownego, czystego wpięcia.
+* **Zamrożony magazyn funkcji (`v0.8.0-alpha` w historii Git):** wcześniej zaimplementowane moduły izolacji cieplnej, zgodności normowej (EN 378 / F-gaz / PED) oraz zestawień BOM/OPEX (a także poboczne zakładki startowa i koszyka armatury) pozostają bezpiecznie zapisane w historii repozytorium. W Fazie 1 są odcinane od aktywnej aplikacji, natomiast podkłady architektoniczne PDF/PNG z kalibracją dwupunktową i miarką zostają zachowane w bazie głównej.
 
 ---
 
@@ -25,9 +25,9 @@ Po etapie szybkiego prototypowania (`v0.1`–`v0.8.0-alpha`), w którym w jednym
 
 ### Faza 1 — Cięcie balastu i czysta baza (`v0.9.0-clean`)
 **Cel:** Odchudzenie repozytorium i modelu danych projektu do ścisłego rdzenia termodynamiczno-kinetycznego rur i sieci, bez martwych pól i niepowiązanych modułów pobocznych.
-* **Odcięcie funkcji pobocznych z aktywnej aplikacji:** usunięcie z aktywnej ścieżki obliczeniowej i interfejsu modułów niezwiązanych z bieżącym celem: izolacji cieplnej, zgodności normowej (EN 378 / F-gaz / PED), kosztorysowania BOM/OPEX oraz podkładów architektonicznych (wraz z ich zbędnymi zależnościami zewnętrznymi).
-* **Porządek w modelu projektu i kartach parametrów:** oczyszczenie definicji strefy, węzła i odcinka z pól nienależących do termodynamiki i kinetyki (kubatury pomieszczeń, flagi F-gaz, parametry izolacji, metadane podkładu). Zapewnienie bezpiecznego otwierania starszych plików projektu (ignorowanie lub migracja odciętych sekcji).
-* **Usunięcie dubli w warstwie interfejsu:** wyeliminowanie zdublowanych implementacji płótna oraz odłączonych zakładek pobocznych; pozostawienie minimalnej, działającej powłoki roboczej jako bazy startowej do czasu Fazy 3.
+* **Odcięcie funkcji pobocznych z aktywnej aplikacji:** usunięcie z aktywnej ścieżki obliczeniowej i interfejsu modułów niezwiązanych z bieżącym celem: izolacji cieplnej, zgodności normowej (EN 378 / F-gaz / PED) oraz kosztorysowania BOM/OPEX. Podkłady architektoniczne PDF/PNG z kalibracją skali i miarką (wraz z obsługą obrazów i PDF) pozostają w aktywnej bazie.
+* **Porządek w modelu projektu i kartach parametrów:** oczyszczenie definicji strefy, węzła i odcinka z pól nienależących do termodynamiki i kinetyki (kubatury pomieszczeń, flagi F-gaz, parametry otuliny i punktu rosy), przy zachowaniu ręcznego strumienia ciepła z otoczenia na odcinku oraz definicji podkładu architektonicznego na strefie. Cicha migracja starszych plików projektu do wersji schematu 3.
+* **Usunięcie dubli w warstwie interfejsu:** wyeliminowanie zdublowanej implementacji płótna v1 oraz odcięcie zakładek pobocznych (Ekran startowy, Koszyk armatury, BOM, OPEX, Zgodność normowa); pozostawienie 3-modułowej powłoki roboczej (`Sieć 2D` z podkładem i miarką, `Szybki odcinek`, `Czynniki`) jako czystej bazy do czasu Fazy 3.
 * **Zielona bramka czystej bazy:** spójne testy dla pozostawionego zakresu, czysta mapa kodu i brak martwego kodu.
 
 ### Faza 2 — Maksymalny, spójny rdzeń termodynamiczno-kinetyczny (`v0.10.0-core`)
@@ -63,7 +63,7 @@ Po etapie szybkiego prototypowania (`v0.1`–`v0.8.0-alpha`), w którym w jednym
 **Cel:** Stopniowe rozbudowywanie czystej, ustabilizowanej wersji `v1.0.0` o kolejne wyspecjalizowane możliwości — pojedynczo, bez psucia prostoty rdzenia. Każde rozszerzenie może korzystać z algorytmów zamrożonych w archiwum `v0.8.0-alpha`.
 * **Rozszerzenie 4.1 (Priorytet pierwszy) — Izolacja cieplna i punkt rosy:** dobór materiałów izolacyjnych, straty/zyski ciepła z otoczenia, sprzężenie bilansu cieplnego z obliczeniami sieci, temperatura płaszcza zewnętrznego i minimalna grubość przeciwroszeniowa.
 * **Rozszerzenie 4.2 — Zgodność normowa (EN 378 / F-gaz / PED):** klasyfikacja czynników, dopuszczalne ładunki w pomieszczeniach, harmonogramy kontroli szczelności oraz kategoryzacja ciśnieniowa rurociągów.
-* **Rozszerzenie 4.3 — Podkład architektoniczny CAD i eksport `.DXF`:** wczytywanie rzutów (PNG/JPG/PDF), kalibracja skali z 2 punktów, spójny tryb wyliczania długości rur z geometrii podkładu + pionów $\Delta z$ oraz wielowarstwowy eksport `.DXF` do programów CAD.
+* **Rozszerzenie 4.3 — Integracja CAD na podkładzie i eksport `.DXF`:** rozbudowa istniejącego podkładu PDF/PNG o spójny tryb automatycznego wyliczania długości rur z geometrii podkładu + pionów $\Delta z$ oraz wielowarstwowy eksport `.DXF` do programów CAD.
 * **Rozszerzenie 4.4 — Zestawienia materiałowe (BOM), koszty i OPEX/SPBT:** zliczanie rur, armatury, masy suchej i ładunków czynnika, import/eksport cenników oraz analiza ekonomiczna wariantów średnic.
 * **Rozszerzenie 4.5 — Zaawansowana symulacja układowa i dystrybucja:** wykres termodynamiczny $\log(p)\text{-}h$, modelowanie sprężarek, sezonowa analiza energetyczna oraz samodzielna paczka wykonywalna dla Windows.
 
