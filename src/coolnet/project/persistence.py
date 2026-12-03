@@ -1262,6 +1262,51 @@ def _migrate_v0_to_v1(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+_V3_ZONE_ENGINEERING_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "simultaneity_factor",
+        "liquid_supply_p_high_pa",
+        "liquid_supply_t_cond_sat_k",
+        "liquid_supply_subcooling_k",
+        "liquid_supply_t_k",
+    }
+)
+_V3_EDGE_ENGINEERING_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "lock_diameter",
+        "riser_mode",
+        "auxiliary_riser_pipe",
+    }
+)
+
+
+def _migrate_v2_to_v3(data: dict[str, Any]) -> dict[str, Any]:
+    zones = data.get("zones")
+    if isinstance(zones, list):
+        for zone in zones:
+            if not isinstance(zone, dict):
+                continue
+            zone_eng = zone.get("engineering")
+            if isinstance(zone_eng, dict):
+                zone["engineering"] = {
+                    k: v for k, v in zone_eng.items() if k in _V3_ZONE_ENGINEERING_KEYS
+                }
+            edges = zone.get("edges")
+            if isinstance(edges, list):
+                for edge in edges:
+                    if not isinstance(edge, dict):
+                        continue
+                    if "ambient_heat_w" not in edge or edge["ambient_heat_w"] is None:
+                        edge["ambient_heat_w"] = 0.0
+                    edge_eng = edge.get("engineering")
+                    if isinstance(edge_eng, dict):
+                        edge["engineering"] = {
+                            k: v for k, v in edge_eng.items() if k in _V3_EDGE_ENGINEERING_KEYS
+                        }
+    data["schema_version"] = 3
+    return data
+
+
 def migrate_project_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Validate header fields and migrate a project payload to the current schema version."""
     mapping = _require_mapping(payload, "$")
@@ -1287,6 +1332,9 @@ def migrate_project_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         elif current_version == 1:
             migrated = _migrate_v1_to_v2(migrated)
             current_version = 2
+        elif current_version == 2:
+            migrated = _migrate_v2_to_v3(migrated)
+            current_version = 3
         else:
             raise UnsupportedSchemaVersionError(
                 f"No migration handler registered for schema_version {current_version}.",

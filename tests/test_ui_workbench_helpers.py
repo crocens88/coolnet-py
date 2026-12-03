@@ -42,7 +42,6 @@ from coolnet.ui.workbench_helpers import (
     compute_edge_cumulative_dp_pa,
     compute_edge_label_placement,
     connect_nodes_direct,
-    convert_local_loss_metrics_si,
     default_role_for_symbol,
     duplicate_zone_node,
     evaluate_fluid_point_si,
@@ -258,39 +257,6 @@ def test_two_line_label_obstacle_repulsion_and_user_offset() -> None:
     )
     assert shifted.center_px.x == pytest.approx(free_place.center_px.x + 35.0)
     assert shifted.center_px.y == pytest.approx(free_place.center_px.y - 15.0)
-
-
-@settings(max_examples=60, deadline=None)
-@given(
-    d_in=st.floats(min_value=0.006, max_value=0.150, allow_nan=False, allow_infinity=False),
-    kv=st.floats(min_value=0.2, max_value=250.0, allow_nan=False, allow_infinity=False),
-    leq_m=st.floats(min_value=0.05, max_value=50.0, allow_nan=False, allow_infinity=False),
-)
-def test_prop_local_loss_metrics_roundtrip(
-    d_in: float,
-    kv: float,
-    leq_m: float,
-) -> None:
-    from_kv = convert_local_loss_metrics_si(d_in, kv_m3_h=kv)
-    back_kv = convert_local_loss_metrics_si(
-        d_in,
-        friction_factor=from_kv.friction_factor,
-        zeta=from_kv.zeta,
-    )
-    assert back_kv.kv_m3_h is not None
-    assert back_kv.kv_m3_h == pytest.approx(kv, rel=1e-9)
-
-    from_leq = convert_local_loss_metrics_si(d_in, leq_m=leq_m)
-    back_leq = convert_local_loss_metrics_si(
-        d_in,
-        friction_factor=from_leq.friction_factor,
-        zeta=from_leq.zeta,
-    )
-    assert back_leq.leq_m == pytest.approx(leq_m, rel=1e-9)
-
-    zero_res = convert_local_loss_metrics_si(d_in, zeta=0.0)
-    assert zero_res.kv_m3_h is None
-    assert zero_res.leq_m == 0.0
 
 
 def test_graph_editing_and_double_reverse_involution() -> None:

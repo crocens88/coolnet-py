@@ -38,7 +38,7 @@ from coolnet.project.element_params import (
 )
 
 PROJECT_FORMAT_ID: Final[str] = "coolnet-project"
-PROJECT_SCHEMA_VERSION: Final[int] = 2
+PROJECT_SCHEMA_VERSION: Final[int] = 3
 
 
 class ProjectModelError(ValueError):

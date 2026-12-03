@@ -21,16 +21,10 @@ from hypothesis import strategies as st
 
 from coolnet.catalog.repository import CatalogRepository
 from coolnet.project.templates import ProjectTemplateId, create_project_from_template_si
-from coolnet.ui.bom_opex import PriceCatalog, default_price_catalog
 from coolnet.ui.module_panels import (
     WORKBENCH_MODULE_KEYS,
-    BomCostModulePanel,
-    FittingsModulePanel,
     FluidModulePanel,
-    ModulePanelError,
-    OpexModulePanel,
     QuickPipeModulePanel,
-    StartModulePanel,
     to_ascii_pl,
 )
 from coolnet.ui.session_controller import ProjectSessionController
@@ -203,50 +197,8 @@ def test_source_files_are_pure_ascii() -> None:
         assert all(ord(ch) < 128 for ch in text), f"Non-ASCII char found in {rel_path}"
 
 
-def test_start_module_panel_callbacks_and_recent_files(tk_root: tk.Tk) -> None:
-    """StartModulePanel invokes module, template, and recent-file callbacks deterministically."""
-    navigated: list[str] = []
-    opened_templates: list[ProjectTemplateId] = []
-    opened_recent: list[Path] = []
-
-    panel = StartModulePanel(
-        tk_root,
-        on_navigate_module=navigated.append,
-        on_open_template=opened_templates.append,
-        on_open_recent=opened_recent.append,
-        recent_files=["proj_a.coolnet.json"],
-    )
-
-    working_keys = (
-        "network",
-        "quick_pipe",
-        "fluid",
-        "fittings",
-        "bom",
-        "opex",
-        "compliance",
-    )
-    assert WORKBENCH_MODULE_KEYS == ("start", *working_keys)
-    for key in working_keys:
-        panel.trigger_module(key)
-    assert navigated == list(working_keys)
-
-    with pytest.raises(ModulePanelError):
-        panel.trigger_module("nonexistent_module")
-
-    panel.new_project_btn.invoke()
-    assert opened_templates == [ProjectTemplateId.EMPTY]
-
-    panel.trigger_template(ProjectTemplateId.DX_SUCTION_BRANCHED)
-    assert opened_templates[-1] == ProjectTemplateId.DX_SUCTION_BRANCHED
-
-    panel.set_recent_files([Path("first.json"), "second.json"])
-    assert len(panel.recent_files) == 2
-    assert len(panel.recent_tree.get_children()) == 2
-    panel.trigger_recent(panel.recent_files[1])
-    assert opened_recent == [Path("second.json")]
-
-    _assert_widget_tree_ascii(panel)
+def test_workbench_module_keys_contract() -> None:
+    assert WORKBENCH_MODULE_KEYS == ("network", "quick_pipe", "fluid")
 
 
 def test_quick_pipe_panel_roundtrip_and_undo(
@@ -334,130 +286,6 @@ def test_fluid_module_panel_saturation_state_and_zone_apply(
     restored_zone = _active_zone(dx_session)
     assert restored_zone.fluid_name == orig_fluid
     assert restored_zone.calculation.root_pressure_pa == orig_p
-
-    _assert_widget_tree_ascii(panel)
-
-
-def test_fittings_module_panel_basket_and_edge_zeta_undo(
-    tk_root: tk.Tk,
-    dx_session: ProjectSessionController,
-    catalog_repo: CatalogRepository,
-) -> None:
-    """FittingsModulePanel converts Kv->zeta, accumulates basket, and updates edge.zeta_extra."""
-    panel = FittingsModulePanel(tk_root, dx_session, catalog_repo)
-
-    first_edge = _active_zone(dx_session).edges[0]
-    orig_zeta = first_edge.zeta_extra
-    _select_edge_on_session(dx_session, first_edge.edge_id)
-
-    panel.d_in_mm_var.set("25.0")
-    panel.metric_mode_var.set("kv")
-    panel.metric_val_var.set("10.0")
-    panel.item_qty_var.set("2")
-
-    conv = panel.convert_current_input()
-    assert conv is not None
-    assert conv.zeta > 0.0
-
-    total_zeta = panel.add_converted_to_basket("Zawor kulowy")
-    assert total_zeta == pytest.approx(2.0 * conv.zeta)
-    assert panel.basket_zeta_sum == pytest.approx(2.0 * conv.zeta)
-
-    assert panel.apply_sum_to_selected_edge() is True
-    updated_zeta = _active_zone(dx_session).get_edge(first_edge.edge_id).zeta_extra
-    assert updated_zeta == pytest.approx(orig_zeta + total_zeta)
-
-    dx_session.undo()
-    assert _active_zone(dx_session).get_edge(first_edge.edge_id).zeta_extra == pytest.approx(
-        orig_zeta
-    )
-
-    panel.clear_basket()
-    assert panel.basket_zeta_sum == 0.0
-    _assert_widget_tree_ascii(panel)
-
-
-def test_bom_cost_module_panel_live_sync_and_catalog_io(
-    tk_root: tk.Tk,
-    dx_session: ProjectSessionController,
-    tmp_path: Path,
-) -> None:
-    """BomCostModulePanel computes BOM/CAPEX, obeys live_sync, and round-trips JSON/CSV catalogs."""
-    base_cat = replace(
-        default_price_catalog(),
-        electricity_price_per_kwh=0.99,
-        default_fluid_price_per_kg=110.0,
-    )
-    panel = BomCostModulePanel(tk_root, dx_session, price_catalog=base_cat)
-
-    rep1 = panel.refresh_bom()
-    assert panel.last_report is rep1
-    assert rep1.total_net_length_m > 0.0
-    assert rep1.total_capex_known > 0.0
-
-    assert panel.live_sync is True
-    rep2 = panel.on_session_updated()
-    assert rep2 is not None
-
-    panel.set_live_sync(False)
-    assert panel.live_sync is False
-    assert panel.on_session_updated() is None
-
-    json_path = tmp_path / "cennik_test.json"
-    saved_json = panel.save_catalog_to_path(json_path)
-    assert saved_json.exists()
-
-    panel_other = BomCostModulePanel(tk_root, dx_session)
-    loaded_from_json = panel_other.load_catalog_from_path(json_path)
-    assert isinstance(loaded_from_json, PriceCatalog)
-    assert loaded_from_json.electricity_price_per_kwh == pytest.approx(0.99)
-    assert loaded_from_json.default_fluid_price_per_kg == pytest.approx(110.0)
-
-    csv_path = tmp_path / "cennik_test.csv"
-    saved_csv = panel.save_catalog_to_path(csv_path)
-    assert saved_csv.exists()
-    loaded_from_csv = panel_other.load_catalog_from_path(csv_path)
-    assert isinstance(loaded_from_csv, PriceCatalog)
-
-    _assert_widget_tree_ascii(panel)
-
-
-def test_opex_module_panel_comparison_and_winner_undo_redo(
-    tk_root: tk.Tk,
-    dx_session: ProjectSessionController,
-    catalog_repo: CatalogRepository,
-) -> None:
-    """OpexModulePanel loads adjacent pipes, runs SPBT, and applies winner via Undo/Redo."""
-    panel = OpexModulePanel(tk_root, dx_session, catalog_repo)
-
-    first_edge = _active_zone(dx_session).edges[0]
-    orig_pipe_id = first_edge.pipe.pipe_id
-    _select_edge_on_session(dx_session, first_edge.edge_id)
-
-    assert panel.load_from_selected_edge() is True
-    assert panel.pipe_a_var.get() == orig_pipe_id
-    assert panel.pipe_b_var.get() != orig_pipe_id
-
-    comp = panel.run_comparison()
-    assert comp is not None
-    assert panel.last_comparison is comp
-
-    if comp.recommended_pipe.pipe_id == orig_pipe_id:
-        panel.mass_flow_kg_h_var.set("1800.0")
-        panel.max_spbt_var.set("50.0")
-        comp = panel.run_comparison()
-        assert comp is not None
-
-    winner_id = comp.recommended_pipe.pipe_id
-    assert panel.apply_winner_to_selected_edge() is True
-    assert _active_zone(dx_session).get_edge(first_edge.edge_id).pipe.pipe_id == winner_id
-
-    if winner_id != orig_pipe_id:
-        dx_session.undo()
-        assert _active_zone(dx_session).get_edge(first_edge.edge_id).pipe.pipe_id == orig_pipe_id
-
-        dx_session.redo()
-        assert _active_zone(dx_session).get_edge(first_edge.edge_id).pipe.pipe_id == winner_id
 
     _assert_widget_tree_ascii(panel)
 

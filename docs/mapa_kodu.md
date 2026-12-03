@@ -64,7 +64,7 @@
 - src/coolnet/ui/underlay_renderer.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 66 plikow
+- tests/: 61 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -528,7 +528,7 @@ class ProjectHistoryManager
 ### src/coolnet/project/models.py
 int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.units, coolnet.core.validation, coolnet.project.element_params
 PROJECT_FORMAT_ID: Final[str] = 'coolnet-project'
-PROJECT_SCHEMA_VERSION: Final[int] = 2
+PROJECT_SCHEMA_VERSION: Final[int] = 3
 class ProjectModelError(ValueError)
   def __init__(self, issues: list[ValidationIssue] | tuple[ValidationIssue, ...]) -> None
 dataclass CanvasPoint2D: x: float, y: float

@@ -81,6 +81,16 @@
 | 2026-12-03 11:46 | sesja2_krok2b_workbench_canvas_clean | Programista | auto | default | 1 | 3333 | 32067 | - | FAIL | src\coolnet\ui\workbench_helpers.py; src\coolnet\ui\schematic_canvas_v2.py; tests\test_workbench_canvas_clean.py | poprawka 1 |
 | 2026-12-03 11:47 | sesja2_krok2b_workbench_canvas_clean | Programista | auto | default | 2 | 3334 | 32078 | - | OK | src\coolnet\ui\workbench_helpers.py; src\coolnet\ui\schematic_canvas_v2.py; tests\test_workbench_canvas_clean.py | poprawka 2 |
 | 2026-12-03 11:54 | sesja2_krok2a_fix_test | Programista | auto | default | 1 | 201 | 1678 | - | FAIL | tests\test_element_params_clean.py | korekta kontraktow solvera sieci w tescie |
+| 2026-12-03 12:29 | sesja2_krok2c_schema_v3 | Programista | auto | default | 0 | 3212 | 31360 | - | FAIL | src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\project\templates.py; tests\test_project_schema_v3.py | wdrozenie |
+| 2026-12-03 12:31 | sesja2_krok2c_schema_v3 | Programista | auto | default | 1 | 3221 | 31411 | - | FAIL | src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\project\templates.py; tests\test_project_schema_v3.py | fix testow v3 |
+| 2026-12-03 12:32 | sesja2_krok2c_schema_v3 | Programista | auto | default | 2 | 3236 | 31634 | - | OK | src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\project\templates.py; tests\test_project_schema_v3.py | fix testow v3 proba 2 |
+| 2026-12-03 13:02 | sesja3_krok3A_1 | Programista | auto | default | 0 | 957 | 8629 | - | FAIL | tests\test_element_params.py; tests\test_project_v2_migration.py | usunięcie 3 osieroconych testow + aktualizacja test_element_params i test_project_v2_migration pod v3 |
+| 2026-12-03 13:04 | sesja3_krok3A_1 | Programista | auto | default | 1 | 951 | 8612 | - | OK | tests\test_element_params.py; tests\test_project_v2_migration.py | poprawka walidacji EdgeEngineeringParamsSI pod aktualny kontrakt |
+| 2026-12-03 13:04 | 3B-1_clean_ui_tests | Programista | auto | default | 1 | 1208 | 11818 | - | OK | tests\test_engineering_cards.py; tests\test_auto_sizing_gui_v2.py; tests\test_ui_workbench_helpers.py | oczyszczenie testow UI |
+| 2026-12-03 14:06 | sesja3_krok3A_2 | Programista | auto | default | 0 | 1789 | 16599 | - | OK | tests\test_project_models.py; tests\test_project_persistence.py; tests\test_project_underlay.py | wdrozenie |
+| 2026-12-03 14:07 | sesja3_krok3B_2a | Programista | auto | default | 0 | 459 | 4588 | - | OK | tests\test_ui_module_panels.py; tests\test_inspector_engineering_v2.py | wdrozenie |
+| 2026-12-03 14:13 | sesja3_krok3B_2b | Programista | auto | default | 0 | 812 | 6910 | - | OK | tests\test_ui_main_window.py; tests\test_m5_acceptance.py | wdrozenie |
+| 2026-12-03 14:19 | odbior_faza1_v0.9.0-clean | Tester | auto | default | 0 | 2387 | 24022 | - | OK | src/coolnet/project/models.py; src/coolnet/project/persistence.py | zbiorczy odbior Fazy 1 |
 
 ## Podsumowanie wedlug modelu
 
@@ -90,4 +100,4 @@
 | Carbon | 13 | 25 | 18955 | 187662 | 14436 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |
 | Gemini | 1 | 1 | 5699 | 79098 | 79098 | - |
-| auto | 10 | 9 | 21617 | 209088 | 20909 | - |
+| auto | 20 | 14 | 39849 | 384671 | 19234 | - |

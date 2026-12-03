@@ -377,7 +377,8 @@ def test_diagnostic_center_navigation_switches_zone_and_centers(
         assert window.diagnostic_entries[0].zone_id == first_zone.zone_id
 
         window.select_zone(second_zone.zone_id)
-        window.switch_module("bom")
+        window.switch_module("fluid")
+        assert window.active_module_key == "fluid"
         assert window.session.active_zone_id == second_zone.zone_id
 
         target = window.navigate_to_diagnostic_index(0)

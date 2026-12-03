@@ -8,7 +8,6 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from coolnet.catalog.models import PipeSnapshotSI
-from coolnet.core.compliance import AccessCategory, LocationClass
 from coolnet.core.cycle_balance import CycleMode
 from coolnet.core.network_balance import LeafFlowBoundarySI
 from coolnet.core.network_solver import (
@@ -30,7 +29,6 @@ from coolnet.project.element_params import (
     CompressorParamsSI,
     CondenserParamsSI,
     EdgeEngineeringParamsSI,
-    EdgeHeatGainMode,
     EvaporatorCapacityMode,
     EvaporatorParamsSI,
     JunctionFittingKind,
@@ -45,7 +43,6 @@ from coolnet.project.element_params import (
     compute_diversified_edge_flow_si,
     resolve_compressor_discharge_state_si,
     resolve_condenser_outlet_state_si,
-    resolve_edge_insulation_heat_si,
     resolve_evaporator_flow_si,
     resolve_valve_node_zeta_si,
 )
@@ -74,7 +71,6 @@ from coolnet.project.runner import (
     check_zone_readiness_si,
     evaluate_project_zone_si,
 )
-from coolnet.ui.bom_opex import compute_project_bom_and_cost
 
 
 def _cu_pipe(
@@ -186,17 +182,12 @@ def test_element_params_resolvers_with_zeotropic_mixtures(fluid: str) -> None:
 
 
 def test_schema_v2_migration_from_v0_and_v1_and_full_roundtrip() -> None:
-    assert PROJECT_SCHEMA_VERSION == 2
+    assert PROJECT_SCHEMA_VERSION == 3
 
     z_eng = ZoneEngineeringParamsSI(
-        ambient_temp_k=301.15,
-        ambient_rh=0.65,
-        ambient_air_velocity_m_s=0.4,
         simultaneity_factor=0.80,
-        access_category=AccessCategory.SUPERVISED_B,
-        location_class=LocationClass.CLASS_III,
-        equipment_extra_charge_kg=12.5,
-        has_leak_detection=True,
+        liquid_supply_t_cond_sat_k=315.15,
+        liquid_supply_subcooling_k=5.0,
     )
     n_evap = ProjectNodeSI(
         node_id="n_evap",
@@ -248,13 +239,11 @@ def test_schema_v2_migration_from_v0_and_v1_and_full_roundtrip() -> None:
         target_node_id="n_valve",
         pipe=_cu_pipe(),
         length_m=8.0,
+        ambient_heat_w=145.0,
         engineering=EdgeEngineeringParamsSI(
             lock_diameter=True,
             riser_mode=RiserConfigurationMode.DOUBLE_RISER,
             auxiliary_riser_pipe=aux_pipe,
-            heat_gain_mode=EdgeHeatGainMode.INSULATION_CALC,
-            insulation_thickness_m=0.025,
-            ambient_temp_k_override=303.15,
         ),
     )
     e2 = ProjectEdgeSI(
@@ -309,7 +298,7 @@ def test_schema_v2_migration_from_v0_and_v1_and_full_roundtrip() -> None:
     v1_snap = copy.deepcopy(v1_payload)
     migrated_v1 = migrate_project_payload(v1_payload)
     assert v1_payload == v1_snap
-    assert migrated_v1["schema_version"] == 2
+    assert migrated_v1["schema_version"] == 3
     assert migrated_v1["zones"][0]["engineering"] is None
     assert all(nd["engineering"] is None for nd in migrated_v1["zones"][0]["nodes"])
     assert all(ed["engineering"] is None for ed in migrated_v1["zones"][0]["edges"])
@@ -324,10 +313,51 @@ def test_schema_v2_migration_from_v0_and_v1_and_full_roundtrip() -> None:
     for ed in v0_payload["zones"][0]["edges"]:
         ed.pop("waypoints", None)
     migrated_v0 = migrate_project_payload(v0_payload)
-    assert migrated_v0["schema_version"] == 2
+    assert migrated_v0["schema_version"] == 3
     assert migrated_v0["zones"][0]["engineering"] is None
     loaded_v0 = project_from_dict(v0_payload)
     assert loaded_v0.zones[0].engineering is None
+
+    v2_payload = project_to_dict(project)
+    v2_payload["schema_version"] = 2
+    v2_payload["zones"][0]["engineering"].update(
+        {
+            "ambient_temp_k": 301.15,
+            "ambient_rh": 0.65,
+            "ambient_air_velocity_m_s": 0.4,
+            "room_volume_m3": 120.0,
+            "access_category": "supervised_b",
+            "location_class": "class_iii",
+            "equipment_extra_charge_kg": 12.5,
+            "has_leak_detection": True,
+        }
+    )
+    v2_payload["zones"][0]["edges"][0]["engineering"].update(
+        {
+            "heat_gain_mode": "insulation_calc",
+            "insulation_thickness_m": 0.025,
+            "insulation_conductivity_w_m_k": 0.036,
+            "ambient_temp_k_override": 303.15,
+        }
+    )
+    v2_snap = copy.deepcopy(v2_payload)
+    migrated_v2 = migrate_project_payload(v2_payload)
+    assert v2_payload == v2_snap
+    assert migrated_v2["schema_version"] == 3
+    z_eng_m = migrated_v2["zones"][0]["engineering"]
+    assert "ambient_temp_k" not in z_eng_m
+    assert "access_category" not in z_eng_m
+    assert "room_volume_m3" not in z_eng_m
+    e1_eng_m = migrated_v2["zones"][0]["edges"][0]["engineering"]
+    assert "heat_gain_mode" not in e1_eng_m
+    assert "insulation_thickness_m" not in e1_eng_m
+    assert "ambient_temp_k_override" not in e1_eng_m
+    loaded_v2 = project_from_dict(v2_payload)
+    assert loaded_v2 == project
+    assert loaded_v2.zones[0].engineering == z_eng
+    assert loaded_v2.zones[0].get_node("n_evap").engineering == n_evap.engineering
+    assert loaded_v2.zones[0].get_edge("e1").ambient_heat_w == pytest.approx(145.0)
+    assert loaded_v2.zones[0].get_edge("e1").engineering == e1.engineering
 
 
 def test_model_and_persistence_engineering_validation_errors() -> None:
@@ -335,7 +365,7 @@ def test_model_and_persistence_engineering_validation_errors() -> None:
     with pytest.raises(ProjectModelError):
         ProjectNodeSI(node_id="n1", role=NodeRole.SOURCE, engineering=bad_node_eng)
 
-    bad_edge_eng = EdgeEngineeringParamsSI(insulation_thickness_m=-0.01)
+    bad_edge_eng = EdgeEngineeringParamsSI(lock_diameter=1)  # type: ignore[arg-type]
     with pytest.raises(ProjectModelError):
         ProjectEdgeSI(
             edge_id="e1",
@@ -393,8 +423,6 @@ def test_runner_backward_compatibility_and_engineering_cards_integration() -> No
     e_h2 = ProjectEdgeSI("e_h2", "valve_mid", "comp", pipe_header, 10.0)
 
     z_eng = ZoneEngineeringParamsSI(
-        ambient_temp_k=303.15,
-        ambient_rh=0.60,
         liquid_supply_t_cond_sat_k=313.15,
         liquid_supply_subcooling_k=4.0,
         simultaneity_factor=1.0,
@@ -491,18 +519,8 @@ def test_runner_backward_compatibility_and_engineering_cards_integration() -> No
     exp_zeta = resolve_valve_node_zeta_si(
         valve_params, pipe_header.inner_diameter_m, pipe_header.roughness_m
     )
-    ins_params = EdgeEngineeringParamsSI(
-        heat_gain_mode=EdgeHeatGainMode.INSULATION_CALC,
-        insulation_thickness_m=0.019,
-    )
-    exp_heat_w, _ = resolve_edge_insulation_heat_si(
-        ins_params,
-        z_eng,
-        pipe=pipe_header,
-        length_m=e_h2.length_m,
-        fluid_temp_k=263.15 + 6.0,
-    )
-    assert exp_heat_w > 0.0
+    edge_lock_params = EdgeEngineeringParamsSI(lock_diameter=True)
+    exp_heat_w = 185.0
 
     valve_ins_zone = replace(
         evap_zone,
@@ -518,7 +536,12 @@ def test_runner_backward_compatibility_and_engineering_cards_integration() -> No
             ),
             n_c,
         ),
-        edges=(e_b1, e_b2, e_h1, replace(e_h2, engineering=ins_params)),
+        edges=(
+            e_b1,
+            e_b2,
+            e_h1,
+            replace(e_h2, ambient_heat_w=exp_heat_w, engineering=edge_lock_params),
+        ),
     )
     net_in = build_zone_network_input_si(valve_ins_zone)
     h2_in = next(ed for ed in net_in.edges if ed.edge_id == "e_h2")
@@ -576,82 +599,3 @@ def test_runner_backward_compatibility_and_engineering_cards_integration() -> No
     rep_closed = evaluate_project_zone_si(closed_zone)
     assert rep_closed.status == ZoneRunStatus.FAILED
 
-
-def test_bom_insulation_calc_respects_thickness_regardless_of_insulate_discharge() -> None:
-    p_dis_ins = _cu_pipe("cu_22_ins", 0.022, 0.001)
-    p_dis_bare = _cu_pipe("cu_18_bare", 0.018, 0.001)
-    p_suc_zero = _cu_pipe("cu_28_zero", 0.028, 0.0015)
-
-    z_dis = ProjectZoneSI(
-        zone_id="z_dis",
-        name="Discharge",
-        zone_type=PipelineZone.DISCHARGE,
-        fluid_name="R448A",
-        nodes=(
-            ProjectNodeSI("n1", NodeRole.SOURCE),
-            ProjectNodeSI("n2", NodeRole.THROUGH),
-            ProjectNodeSI("n3", NodeRole.SINK),
-        ),
-        edges=(
-            ProjectEdgeSI(
-                edge_id="e_ins",
-                source_node_id="n1",
-                target_node_id="n2",
-                pipe=p_dis_ins,
-                length_m=10.0,
-                engineering=EdgeEngineeringParamsSI(
-                    heat_gain_mode=EdgeHeatGainMode.INSULATION_CALC,
-                    insulation_thickness_m=0.013,
-                ),
-            ),
-            ProjectEdgeSI(
-                edge_id="e_manual",
-                source_node_id="n2",
-                target_node_id="n3",
-                pipe=p_dis_bare,
-                length_m=7.0,
-            ),
-        ),
-    )
-    z_suc = ProjectZoneSI(
-        zone_id="z_suc",
-        name="Suction uninsulated edge",
-        zone_type=PipelineZone.SUCTION,
-        fluid_name="R448A",
-        nodes=(
-            ProjectNodeSI("s1", NodeRole.SOURCE),
-            ProjectNodeSI("s2", NodeRole.SINK),
-        ),
-        edges=(
-            ProjectEdgeSI(
-                edge_id="e_suc_zero",
-                source_node_id="s1",
-                target_node_id="s2",
-                pipe=p_suc_zero,
-                length_m=12.0,
-                engineering=EdgeEngineeringParamsSI(
-                    heat_gain_mode=EdgeHeatGainMode.INSULATION_CALC,
-                    insulation_thickness_m=0.0,
-                ),
-            ),
-        ),
-    )
-    project = CoolNetProjectSI(
-        metadata=ProjectMetadataSI(
-            project_id="proj-bom-v2",
-            name="BOM Insulation Test",
-            created_at_utc="2026-11-29T12:00:00Z",
-            updated_at_utc="2026-11-29T12:00:00Z",
-        ),
-        zones=(z_dis, z_suc),
-    )
-
-    bom = compute_project_bom_and_cost(project, insulate_discharge=False, pipe_spare_factor=0.1)
-    by_id = {row.pipe_id: row for row in bom.pipe_rows}
-
-    assert by_id["cu_22_ins"].insulation_length_m == pytest.approx(11.0)
-    assert by_id["cu_22_ins"].insulation_cost > 0.0
-    assert by_id["cu_18_bare"].insulation_length_m == pytest.approx(0.0)
-    assert by_id["cu_18_bare"].insulation_cost == pytest.approx(0.0)
-    assert by_id["cu_28_zero"].insulation_length_m == pytest.approx(0.0)
-    assert by_id["cu_28_zero"].insulation_cost == pytest.approx(0.0)

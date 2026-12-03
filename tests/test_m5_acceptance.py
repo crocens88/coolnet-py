@@ -54,7 +54,6 @@ def test_m5_lazy_imports_do_not_load_tkinter() -> None:
     code = (
         "import sys; "
         "import coolnet.ui; "
-        "import coolnet.ui.bom_opex; "
         "import coolnet.cli; "
         "assert 'tkinter' not in sys.modules, 'tkinter was eagerly imported'"
     )
@@ -143,32 +142,6 @@ def test_m5_e2e_workbench_cross_actions_quickfix_units_and_persistence(
         pt = window.fluid_panel.calculate_state_point()
         assert pt is not None
         if window.fluid_panel.apply_to_active_zone():
-            session.undo()
-
-        window.switch_module("fittings")
-        conv = window.fittings_panel.convert_current_input()
-        assert conv is not None
-        added_sum = window.fittings_panel.add_converted_to_basket("Zawor testowy")
-        assert added_sum > 0.0
-        zeta_before = session.project.get_zone(zone_id).get_edge(edge0.edge_id).zeta_extra
-        assert window.fittings_panel.apply_sum_to_selected_edge(edge0.edge_id) is True
-        zeta_after = session.project.get_zone(zone_id).get_edge(edge0.edge_id).zeta_extra
-        assert zeta_after > zeta_before
-        session.undo()
-        assert (
-            session.project.get_zone(zone_id).get_edge(edge0.edge_id).zeta_extra
-            == pytest.approx(zeta_before)
-        )
-
-        window.switch_module("bom")
-        bom_rep = window.bom_panel.refresh_bom()
-        assert bom_rep.total_net_length_m > 0.0
-
-        window.switch_module("opex")
-        assert window.opex_panel.load_from_selected_edge(edge0.edge_id) is True
-        opex_res = window.opex_panel.run_comparison()
-        assert opex_res is not None
-        if window.opex_panel.apply_winner_to_selected_edge(edge0.edge_id):
             session.undo()
 
         window.switch_module("network")

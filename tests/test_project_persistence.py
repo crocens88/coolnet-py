@@ -309,7 +309,7 @@ def test_migrate_v0_to_v1_without_mutating_input() -> None:
     migrated = migrate_project_payload(v0_payload)
 
     assert v0_payload == original_snapshot
-    assert migrated["schema_version"] == 2
+    assert migrated["schema_version"] == 3
     assert migrated["preferences"]["p_atm_pa"] == DisplayPreferencesSI().p_atm_pa
     for zone in migrated["zones"]:
         for node in zone["nodes"]:
@@ -746,7 +746,7 @@ def _build_ui_metadata_sample_project() -> CoolNetProjectSI:
 def test_ui_layout_metadata_roundtrip_and_legacy_v1_compat(tmp_path: Path) -> None:
     project = _build_ui_metadata_sample_project()
     payload = project_to_dict(project)
-    assert payload["schema_version"] == 2
+    assert payload["schema_version"] == 3
     assert payload["zones"][0]["nodes"][0]["symbol_kind"] == "evaporator"
     assert payload["zones"][0]["nodes"][1]["symbol_kind"] == "valve"
     assert payload["zones"][0]["nodes"][2]["symbol_kind"] is None

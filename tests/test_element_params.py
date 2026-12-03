@@ -6,7 +6,6 @@ from hypothesis import strategies as st
 
 from coolnet.catalog.losses import KV_ZETA_FACTOR_SI, crane_turbulent_friction_factor
 from coolnet.catalog.models import PipeSnapshotSI
-from coolnet.core.compliance import AccessCategory, LocationClass
 from coolnet.core.cycle_balance import CycleMode
 from coolnet.core.pipe_solver import SecondaryFluidSpecSI
 from coolnet.core.secondary_fluids import SecondaryFluidType
@@ -16,7 +15,6 @@ from coolnet.project.element_params import (
     CompressorParamsSI,
     CondenserParamsSI,
     EdgeEngineeringParamsSI,
-    EdgeHeatGainMode,
     ElementParamsError,
     EvaporatorCapacityMode,
     EvaporatorParamsSI,
@@ -36,7 +34,6 @@ from coolnet.project.element_params import (
     node_engineering_params_to_dict,
     resolve_compressor_discharge_state_si,
     resolve_condenser_outlet_state_si,
-    resolve_edge_insulation_heat_si,
     resolve_evaporator_flow_si,
     resolve_valve_node_zeta_si,
     validate_edge_engineering_params_si,
@@ -195,29 +192,6 @@ def test_valve_zeta_modes_and_closed_error() -> None:
         resolve_valve_node_zeta_si(v_closed, pipe.inner_diameter_m)
 
 
-def test_edge_insulation_and_manual_heat() -> None:
-    pipe = _sample_pipe()
-    zone = ZoneEngineeringParamsSI(ambient_temp_k=298.15, ambient_rh=0.60)
-    edge_man = EdgeEngineeringParamsSI(heat_gain_mode=EdgeHeatGainMode.MANUAL_WATTS)
-    q_man, res_man = resolve_edge_insulation_heat_si(
-        edge_man, zone, pipe=pipe, length_m=10.0, fluid_temp_k=268.15, manual_ambient_heat_w=125.0
-    )
-    assert q_man == pytest.approx(125.0)
-    assert res_man is None
-
-    edge_ins = EdgeEngineeringParamsSI(
-        heat_gain_mode=EdgeHeatGainMode.INSULATION_CALC,
-        insulation_thickness_m=0.019,
-        insulation_conductivity_w_m_k=0.036,
-    )
-    q_ins, res_ins = resolve_edge_insulation_heat_si(
-        edge_ins, zone, pipe=pipe, length_m=10.0, fluid_temp_k=268.15
-    )
-    assert res_ins is not None
-    assert q_ins == pytest.approx(res_ins.ambient_heat_w)
-    assert q_ins > 0.0
-
-
 def test_serialization_roundtrip_and_none_defaults() -> None:
     assert zone_engineering_params_from_dict(None) == validate_zone_engineering_params_si(
         ZoneEngineeringParamsSI()
@@ -230,10 +204,9 @@ def test_serialization_roundtrip_and_none_defaults() -> None:
     )
 
     z = ZoneEngineeringParamsSI(
-        ambient_temp_k=303.15,
         simultaneity_factor=0.75,
-        access_category=AccessCategory.SUPERVISED_B,
-        location_class=LocationClass.CLASS_III,
+        liquid_supply_t_cond_sat_k=315.15,
+        liquid_supply_subcooling_k=5.0,
     )
     assert zone_engineering_params_from_dict(zone_engineering_params_to_dict(z)) == z
 
@@ -245,7 +218,6 @@ def test_serialization_roundtrip_and_none_defaults() -> None:
         lock_diameter=True,
         riser_mode=RiserConfigurationMode.DOUBLE_RISER,
         auxiliary_riser_pipe=_sample_pipe(),
-        heat_gain_mode=EdgeHeatGainMode.INSULATION_CALC,
     )
     assert edge_engineering_params_from_dict(edge_engineering_params_to_dict(edge)) == edge
 
@@ -254,9 +226,17 @@ def test_validation_rejects_bool_nan_inf() -> None:
     with pytest.raises(ElementParamsError):
         validate_zone_engineering_params_si(ZoneEngineeringParamsSI(simultaneity_factor=True))  # type: ignore[arg-type]
     with pytest.raises(ElementParamsError):
-        validate_zone_engineering_params_si(ZoneEngineeringParamsSI(ambient_temp_k=float("nan")))
+        validate_zone_engineering_params_si(
+            ZoneEngineeringParamsSI(liquid_supply_t_cond_sat_k=float("nan"))
+        )
     with pytest.raises(ElementParamsError):
-        validate_zone_engineering_params_si(ZoneEngineeringParamsSI(room_volume_m3=float("inf")))
+        validate_zone_engineering_params_si(
+            ZoneEngineeringParamsSI(liquid_supply_subcooling_k=float("inf"))
+        )
+    with pytest.raises(ElementParamsError):
+        validate_edge_engineering_params_si(
+            EdgeEngineeringParamsSI(lock_diameter=1)  # type: ignore[arg-type]
+        )
     with pytest.raises(ElementParamsError):
         validate_node_engineering_params_si(
             NodeEngineeringParamsSI(
@@ -340,16 +320,20 @@ def test_prop_diversified_flow_bounds(
 
 
 @given(
-    amb_t=st.floats(min_value=250.0, max_value=325.0, allow_nan=False, allow_infinity=False),
-    amb_rh=st.floats(min_value=0.05, max_value=0.95, allow_nan=False, allow_infinity=False),
+    t_cond=st.floats(min_value=280.0, max_value=330.0, allow_nan=False, allow_infinity=False),
+    subcool=st.floats(min_value=0.0, max_value=15.0, allow_nan=False, allow_infinity=False),
     sim=st.floats(min_value=0.1, max_value=1.0, allow_nan=False, allow_infinity=False),
-    thick=st.floats(min_value=0.0, max_value=0.10, allow_nan=False, allow_infinity=False),
+    lock_diam=st.booleans(),
 )
 @settings(max_examples=60, deadline=None)
 def test_prop_dict_roundtrip_zone_node_edge(
-    amb_t: float, amb_rh: float, sim: float, thick: float
+    t_cond: float, subcool: float, sim: float, lock_diam: bool
 ) -> None:
-    z = ZoneEngineeringParamsSI(ambient_temp_k=amb_t, ambient_rh=amb_rh, simultaneity_factor=sim)
+    z = ZoneEngineeringParamsSI(
+        simultaneity_factor=sim,
+        liquid_supply_t_cond_sat_k=t_cond,
+        liquid_supply_subcooling_k=subcool,
+    )
     assert zone_engineering_params_from_dict(zone_engineering_params_to_dict(z)) == z
 
     n = NodeEngineeringParamsSI(
@@ -359,8 +343,7 @@ def test_prop_dict_roundtrip_zone_node_edge(
     assert node_engineering_params_from_dict(node_engineering_params_to_dict(n)) == n
 
     e = EdgeEngineeringParamsSI(
-        lock_diameter=True,
-        heat_gain_mode=EdgeHeatGainMode.INSULATION_CALC,
-        insulation_thickness_m=thick,
+        lock_diameter=lock_diam,
+        riser_mode=RiserConfigurationMode.SINGLE,
     )
     assert edge_engineering_params_from_dict(edge_engineering_params_to_dict(e)) == e

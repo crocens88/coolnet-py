@@ -23,7 +23,6 @@ from coolnet.core.network_topology import NodeRole, TreeArchetype
 from coolnet.core.refrigeration_diag import PipelineZone, default_zone_criteria_si
 from coolnet.project.element_params import (
     EdgeEngineeringParamsSI,
-    EdgeHeatGainMode,
     RiserConfigurationMode,
 )
 from coolnet.project.models import (
@@ -153,7 +152,7 @@ def test_auto_size_project_zone_si_updates_unlocked_and_preserves_locked_1_to_1(
     assert changed_unlocked == len(zone.edges) - 1
 
 
-def test_auto_size_project_zone_si_propagates_criteria_budget_and_insulation() -> None:
+def test_auto_size_project_zone_si_propagates_criteria_budget_and_ambient_heat() -> None:
     repo = CatalogRepository()
     candidates = _copper_candidates(repo)
     proj = create_project_from_template_si(ProjectTemplateId.DX_SUCTION_BRANCHED)
@@ -164,12 +163,8 @@ def test_auto_size_project_zone_si_propagates_criteria_budget_and_insulation() -
         base_criteria,
         max_velocity_m_s=base_criteria.max_velocity_m_s * 0.9,
     )
-    ins_eng = EdgeEngineeringParamsSI(
-        heat_gain_mode=EdgeHeatGainMode.INSULATION_CALC,
-        insulation_thickness_m=0.019,
-    )
     edges = tuple(
-        replace(edge, engineering=ins_eng) if i == 0 else edge
+        replace(edge, ambient_heat_w=120.0) if i == 0 else edge
         for i, edge in enumerate(zone.edges)
     )
     calc = replace(
@@ -184,8 +179,7 @@ def test_auto_size_project_zone_si_propagates_criteria_budget_and_insulation() -
     assert result.criteria == custom_criteria
     assert result.target_delta_t_sat_k == pytest.approx(1.5)
     assert len(updated_zone.edges) == len(test_zone.edges)
-    assert updated_zone.edges[0].engineering is not None
-    assert updated_zone.edges[0].engineering.heat_gain_mode == EdgeHeatGainMode.INSULATION_CALC
+    assert updated_zone.edges[0].ambient_heat_w == pytest.approx(120.0)
 
 
 def test_auto_size_project_zone_si_sets_and_resets_double_riser_fields() -> None:

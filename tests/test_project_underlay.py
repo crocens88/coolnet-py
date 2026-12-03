@@ -60,8 +60,8 @@ def _sample_underlay() -> ProjectUnderlaySI:
     )
 
 
-def test_schema_version_stays_v2() -> None:
-    assert PROJECT_SCHEMA_VERSION == 2
+def test_schema_version_is_v3() -> None:
+    assert PROJECT_SCHEMA_VERSION == 3
 
 
 def test_valid_project_underlay_defaults_and_custom() -> None:

@@ -74,25 +74,25 @@ def test_inspector_engineering_prefs_focus_and_set_field_text(tk_root: tk.Tk) ->
     session = ProjectSessionController(project)
     panel = SchematicInspectorPanel(tk_root, session, repo)
     try:
-        old_prefs = DisplayPreferencesSI(temperature_unit="C")
+        old_prefs = DisplayPreferencesSI(temperature_unit="\u00b0C")
         new_prefs = DisplayPreferencesSI(temperature_unit="K")
         panel.on_preferences_changed(old_prefs, new_prefs)
-        temp_buf = panel.engineering_cards.quantity_buffers["ambient_temp_k"]
+        temp_buf = panel.engineering_cards.quantity_buffers["liquid_supply_t_cond_sat_k"]
         assert temp_buf.unit_symbol == "K"
 
-        assert panel.focus_field("ambient_rh") is True
+        assert panel.focus_field("simultaneity_factor") is True
         assert panel.focus_field("definitely_missing_field") is False
 
         entry_field = next(
             (
                 name
                 for name, w in panel.engineering_cards.field_widgets.items()
-                if isinstance(w, ttk.Entry) and name == "ambient_rh"
+                if isinstance(w, ttk.Entry) and name == "simultaneity_factor"
             ),
             None,
         )
         assert entry_field is not None
-        panel.set_field_text(entry_field, "0.55")
+        panel.set_field_text(entry_field, "0.85")
         assert panel.engineering_cards.field_widgets[entry_field].winfo_exists()
     finally:
         panel.destroy()
@@ -114,32 +114,32 @@ def test_inspector_engineering_apply_undo_redo_and_validation_error(tk_root: tk.
     )
     try:
         initial_eng = session.project.zones[0].engineering
-        orig_rh = (
-            initial_eng.ambient_rh
+        orig_sf = (
+            initial_eng.simultaneity_factor
             if initial_eng is not None
-            else ZoneEngineeringParamsSI().ambient_rh
+            else ZoneEngineeringParamsSI().simultaneity_factor
         )
-        panel.set_field_text("ambient_rh", "0.62")
+        panel.set_field_text("simultaneity_factor", "0.62")
         assert panel.apply_changes() is True
         after_apply = session.project.zones[0].engineering
         assert after_apply is not None
-        assert after_apply.ambient_rh == pytest.approx(0.62)
+        assert after_apply.simultaneity_factor == pytest.approx(0.62)
 
         session.undo()
         panel.refresh()
         after_undo = session.project.zones[0].engineering
         if after_undo is None:
-            assert ZoneEngineeringParamsSI().ambient_rh == pytest.approx(orig_rh)
+            assert ZoneEngineeringParamsSI().simultaneity_factor == pytest.approx(orig_sf)
         else:
-            assert after_undo.ambient_rh == pytest.approx(orig_rh)
+            assert after_undo.simultaneity_factor == pytest.approx(orig_sf)
 
         session.redo()
         panel.refresh()
         after_redo = session.project.zones[0].engineering
         assert after_redo is not None
-        assert after_redo.ambient_rh == pytest.approx(0.62)
+        assert after_redo.simultaneity_factor == pytest.approx(0.62)
 
-        panel.set_field_text("ambient_rh", "1.50")
+        panel.set_field_text("simultaneity_factor", "1.50")
         assert panel.apply_changes() is False
         assert len(statuses) > 0
         assert all(ord(ch) < 128 for ch in statuses[-1])
