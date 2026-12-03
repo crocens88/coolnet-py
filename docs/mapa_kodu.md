@@ -11,7 +11,7 @@
 - docs/plan_ramowy.md
 - docs/skills_snapshot.md
 - docs/status.md
-- docs/zeszyt_*.md: 10 plikow
+- docs/zeszyt_*.md: 11 plikow
 - scripts/check.ps1
 - scripts/llm_log.ps1
 - scripts/skills_snap.ps1
