@@ -26,7 +26,6 @@
 - src/coolnet/cli/__main__.py
 - src/coolnet/cli/main.py
 - src/coolnet/core/__init__.py
-- src/coolnet/core/compliance.py
 - src/coolnet/core/cycle_balance.py
 - src/coolnet/core/hydraulics.py
 - src/coolnet/core/network_balance.py
@@ -39,7 +38,6 @@
 - src/coolnet/core/pipe_solver.py
 - src/coolnet/core/refrigeration_diag.py
 - src/coolnet/core/secondary_fluids.py
-- src/coolnet/core/thermal_insulation.py
 - src/coolnet/core/thermo.py
 - src/coolnet/core/two_phase.py
 - src/coolnet/core/units.py
@@ -66,31 +64,9 @@
 - src/coolnet/ui/underlay_renderer.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 64 plikow
+- tests/: 66 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
-
-### src/coolnet/core/compliance.py
-int: coolnet.catalog.models, coolnet.core.validation
-class ComplianceError(ValueError)
-class SafetyGroup(StrEnum): A1='A1', A2L='A2L', A2='A2', A3='A3', B1='B1', B2L='B2L', B2='B2', B3='B3'
-class PedFluidGroup(StrEnum): GROUP_1='group_1', GROUP_2='group_2'
-class PedPhaseState(StrEnum): GAS_OR_VAPOR_HIGH_VP='gas', LIQUID_LOW_VP='liquid'
-class PedCategory(StrEnum): OUT_OF_SCOPE='out_of_scope', SEP_ART_4_3='sep_art_4_3', CAT_I='cat_I', CAT_II='cat_II', CAT_III='cat_III'
-class FGasRegulationGroup(StrEnum): ANNEX_I_HFC='annex_I_hfc', ANNEX_II_HFO='annex_II_hfo', NATURAL_OR_EXEMPT='natural_or_exempt'
-class AccessCategory(StrEnum): GENERAL_A='a', SUPERVISED_B='b', AUTHORIZED_C='c'
-class LocationClass(StrEnum): CLASS_I='I', CLASS_II='II', CLASS_III='III', CLASS_IV='IV'
-dataclass FluidComplianceSpec: canonical_token: str, display_name: str, safety_group: SafetyGroup, ped_fluid_group: PedFluidGroup, ped_phase_state: PedPhaseState, fgas_group: FGasRegulationGroup, gwp_100: float, practical_limit_kg_m3: float | None, lfl_kg_m3: float | None = None
-dataclass En378ChargeCheckResult: total_charge_kg: float, room_volume_m3: float, access_category: AccessCategory, location_class: LocationClass, safety_group: SafetyGroup, max_allowed_charge_kg: float | None, utilization_ratio: float | None, is_compliant: bool, note_ascii_pl: str
-dataclass FGasCheckResult: fgas_group: FGasRegulationGroup, total_charge_kg: float, gwp_100: float, co2e_tonnes: float, is_hermetic: bool, has_leak_detection: bool, requires_cro_registry: bool, leak_detection_mandatory: bool, leak_check_interval_months: int | None, note_ascii_pl: str
-dataclass PedPipeCheckItem: item_id: str, pipe_label: str, dn_mm: float, ps_bar: float, ps_times_dn: float, ped_fluid_group: PedFluidGroup, ped_phase_state: PedPhaseState, category: PedCategory
-dataclass SystemComplianceReport: fluid_spec: FluidComplianceSpec, en378: En378ChargeCheckResult, fgas: FGasCheckResult, ped_items: tuple[PedPipeCheckItem, ...], highest_ped_category: PedCategory, issues: tuple[ValidationIssue, ...] = ()
-def get_fluid_compliance_spec(fluid_name: str) -> FluidComplianceSpec
-def estimate_nominal_dn_mm(pipe: PipeSnapshotSI) -> float
-def classify_ped_piping(*, ps_pa: float, dn_mm: float, ped_fluid_group: PedFluidGroup, ped_phase_state: PedPhaseState=PedPhaseState.GAS_OR_VAPOR_HIGH_VP) -> PedCategory
-def evaluate_en378_charge_limit(*, fluid_spec: FluidComplianceSpec, total_charge_kg: float, room_volume_m3: float, access_category: AccessCategory=AccessCategory.GENERAL_A, location_class: LocationClass=LocationClass.CLASS_II, has_additional_safety_measures: bool=False) -> En378ChargeCheckResult
-def evaluate_fgas_compliance(*, fluid_spec: FluidComplianceSpec, total_charge_kg: float, is_hermetic: bool=False, has_leak_detection: bool=False) -> FGasCheckResult
-def evaluate_system_compliance(*, fluid_name: str, piping_charge_kg: float, equipment_extra_charge_kg: float=0.0, room_volume_m3: float=100.0, access_category: AccessCategory=AccessCategory.GENERAL_A, location_class: LocationClass=LocationClass.CLASS_II, is_hermetic: bool=False, has_leak_detection: bool=False, has_additional_safety_measures: bool=False, pipes: Sequence[tuple[str, PipeSnapshotSI, float | None]]=()) -> SystemComplianceReport
 
 ### src/coolnet/core/cycle_balance.py
 int: coolnet.core.thermo, coolnet.core.validation
@@ -302,25 +278,6 @@ def clear_secondary_fluid_cache() -> None
 def secondary_fluid_state_si(carrier: SecondaryFluidType | str, p_abs_pa: float, t_k: float, mass_fraction: float=0.0) -> SecondaryFluidStateSI
 def mass_flow_from_heat_power_si(heat_power_w: float, cp_j_kg_k: float, temp_delta_k: float) -> float
 
-### src/coolnet/core/thermal_insulation.py
-int: coolnet.core.validation
-STANDARD_INSULATION_THICKNESSES_M: Final[tuple[float, ...]] = (0.009, 0.013, 0.019, 0.025, 0.032, 0.04, 0.05)
-DEFAULT_ELASTOMERIC_LAMBDA_W_M_K: Final[float] = 0.036
-DEFAULT_DEW_MARGIN_K: Final[float] = 0.5
-AMBIENT_TEMP_MIN_K: Final[float] = 228.15
-AMBIENT_TEMP_MAX_K: Final[float] = 333.15
-MAGNUS_A: Final[float] = 17.625
-MAGNUS_B_C: Final[float] = 243.04
-class ThermalInsulationError(ValueError)
-dataclass InsulationMaterialPresetSI: preset_id: str, name_ascii_pl: str, thermal_conductivity_w_m_k: float, min_temp_k: float, max_temp_k: float
-dataclass PipeInsulationInputSI: outer_diameter_m: float, length_m: float, fluid_temp_k: float, ambient_temp_k: float = 298.15, relative_humidity: float = 0.6, thickness_m: float = 0.0, conductivity_w_m_k: float = DEFAULT_ELASTOMERIC_LAMBDA_W_M_K, air_velocity_m_s: float = 0.0, h_ext_override_w_m2_k: float | None = None, inner_diameter_m: float | None = None, pipe_wall_conductivity_w_m_k: float | None = None, dew_point_margin_k: float = DEFAULT_DEW_MARGIN_K
-dataclass PipeInsulationResultSI: insulated_outer_diameter_m: float, h_ext_w_m2_k: float, r_wall_m_k_w: float, r_insulation_m_k_w: float, r_ext_m_k_w: float, r_total_m_k_w: float, linear_heat_flux_w_m: float, ambient_heat_w: float, surface_temp_k: float, dew_point_temp_k: float, dew_point_margin_actual_k: float, is_condensing: bool, is_dew_margin_ok: bool, warnings: tuple[ValidationIssue, ...] = ()
-def get_insulation_presets_si() -> tuple[InsulationMaterialPresetSI, ...]
-def compute_dew_point_temp_si(ambient_temp_k: float, relative_humidity: float) -> float
-def compute_external_convection_h_si(air_velocity_m_s: float) -> float
-def evaluate_pipe_insulation_si(spec: PipeInsulationInputSI) -> PipeInsulationResultSI
-def select_min_anti_sweat_thickness_si(spec: PipeInsulationInputSI, candidates_m: Sequence[float]=STANDARD_INSULATION_THICKNESSES_M) -> tuple[float | None, PipeInsulationResultSI]
-
 ### src/coolnet/core/thermo.py
 int: coolnet.core.validation
 ext: CoolProp
@@ -509,7 +466,7 @@ def run_cli(argv: Sequence[str] | None=None, *, stdout: TextIO | None=None, stde
 int: coolnet.project.history, coolnet.project.models, coolnet.project.persistence, coolnet.project.runner, coolnet.project.templates
 
 ### src/coolnet/project/element_params.py
-int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.compliance, coolnet.core.cycle_balance, coolnet.core.pipe_solver, coolnet.core.secondary_fluids, coolnet.core.thermal_insulation, coolnet.core.thermo, coolnet.core.validation
+int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.cycle_balance, coolnet.core.pipe_solver, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.validation
 class ElementParamsError(ValueError)
 class NodeDeviceKind(StrEnum): NONE='none', EVAPORATOR='evaporator', COMPRESSOR='compressor', CONDENSER='condenser', JUNCTION='junction', VALVE='valve'
 class EvaporatorCapacityMode(StrEnum): COOLING_POWER='cooling_power', DIRECT_MASS_FLOW='direct_mass_flow', SECONDARY_VOLUME_FLOW='secondary_volume_flow'
@@ -517,16 +474,15 @@ class CompressorDischargeMode(StrEnum): DIRECT_TEMP='direct_temp', ISENTROPIC_EF
 class JunctionFittingKind(StrEnum): TEE_STRAIGHT='tee_straight', TEE_REDUCING='tee_reducing', MANIFOLD='manifold', INLINE_REDUCER='inline_reducer'
 class ValveFunctionKind(StrEnum): SHUTOFF='shutoff', CHECK='check', SOLENOID='solenoid', FILTER_DRIER='filter_drier', SIGHT_GLASS='sight_glass', REGULATING='regulating', EXPANSION='expansion'
 class ValveNodeLossMode(StrEnum): KV='kv', ZETA='zeta', LEQ_OVER_D='leq_over_d'
-class EdgeHeatGainMode(StrEnum): MANUAL_WATTS='manual_watts', INSULATION_CALC='insulation_calc'
 class RiserConfigurationMode(StrEnum): SINGLE='single', DOUBLE_RISER='double_riser'
-dataclass ZoneEngineeringParamsSI: ambient_temp_k: float = 298.15, ambient_rh: float = 0.6, ambient_air_velocity_m_s: float = 0.0, dew_point_margin_k: float = DEFAULT_DEW_MARGIN_K, simultaneity_factor: float = 1.0, liquid_supply_p_high_pa: float | None = None, liquid_supply_t_cond_sat_k: float | None = 313.15, liquid_supply_subcooling_k: float | None = 4.0, liquid_supply_t_k: float | None = None, room_volume_m3: float = 100.0, access_category: AccessCategory = AccessCategory.GENERAL_A, location_class: LocationClass = LocationClass.CLASS_II, equipment_extra_charge_kg: float = 0.0, is_hermetic: bool = False, has_leak_detection: bool = False, has_additional_safety_measures: bool = False
+dataclass ZoneEngineeringParamsSI: simultaneity_factor: float = 1.0, liquid_supply_p_high_pa: float | None = None, liquid_supply_t_cond_sat_k: float | None = 313.15, liquid_supply_subcooling_k: float | None = 4.0, liquid_supply_t_k: float | None = None
 dataclass EvaporatorParamsSI: is_enabled: bool = True, capacity_mode: EvaporatorCapacityMode = EvaporatorCapacityMode.COOLING_POWER, cooling_capacity_w: float = 5000.0, direct_mass_flow_kg_s: float = 0.03, secondary_volume_flow_m3_s: float = 0.0005, cycle_mode: CycleMode = CycleMode.SUBCRITICAL_DX, p_evap_pa: float | None = None, t_evap_sat_k: float | None = 263.15, useful_superheat_k: float = 6.0, recirculation_ratio: float = 1.0, secondary_delta_t_k: float = 5.0, secondary_supply_temp_k: float = 265.15, liquid_p_high_pa_override: float | None = None, liquid_t_cond_sat_k_override: float | None = None, liquid_subcooling_k_override: float | None = None, liquid_t_k_override: float | None = None, min_load_fraction: float = 1.0, internal_dp_pa: float = 0.0
 dataclass CompressorParamsSI: suction_p_abs_pa: float | None = None, suction_t_sat_k: float | None = 263.15, suction_superheat_k: float = 8.0, discharge_p_abs_pa: float | None = None, discharge_t_sat_k: float | None = 313.15, discharge_mode: CompressorDischargeMode = CompressorDischargeMode.ISENTROPIC_EFFICIENCY, discharge_temp_k: float = 358.15, isentropic_efficiency: float = 0.7, nominal_mass_flow_kg_s: float | None = None, min_capacity_fraction: float = 0.35, oil_circulation_ratio: float = 0.015
 dataclass CondenserParamsSI: is_transcritical_gas_cooler: bool = False, p_high_pa: float | None = None, t_cond_sat_k: float | None = 313.15, subcooling_k: float = 4.0, outlet_temp_k: float = 308.15, heat_rejection_w: float | None = None, internal_dp_pa: float = 0.0
 dataclass JunctionParamsSI: junction_kind: JunctionFittingKind = JunctionFittingKind.TEE_STRAIGHT, reducer_cone_angle_deg: float = 30.0, auto_area_change_loss: bool = True, extra_zeta: float = 0.0
 dataclass ValveNodeParamsSI: valve_function: ValveFunctionKind = ValveFunctionKind.SHUTOFF, loss_mode: ValveNodeLossMode = ValveNodeLossMode.KV, kv_m3_h: float = 10.0, zeta: float = 2.5, leq_over_d: float = 35.0, max_working_pressure_pa: float = 4500000.0, is_open: bool = True
 dataclass NodeEngineeringParamsSI: device_kind: NodeDeviceKind = NodeDeviceKind.NONE, evaporator: EvaporatorParamsSI | None = None, compressor: CompressorParamsSI | None = None, condenser: CondenserParamsSI | None = None, junction: JunctionParamsSI | None = None, valve: ValveNodeParamsSI | None = None
-dataclass EdgeEngineeringParamsSI: lock_diameter: bool = False, riser_mode: RiserConfigurationMode = RiserConfigurationMode.SINGLE, auxiliary_riser_pipe: PipeSnapshotSI | None = None, heat_gain_mode: EdgeHeatGainMode = EdgeHeatGainMode.MANUAL_WATTS, insulation_preset_id: str = 'elastomeric_foam', insulation_thickness_m: float = 0.019, insulation_conductivity_w_m_k: float = DEFAULT_ELASTOMERIC_LAMBDA_W_M_K, ambient_temp_k_override: float | None = None, ambient_rh_override: float | None = None, air_velocity_m_s_override: float | None = None
+dataclass EdgeEngineeringParamsSI: lock_diameter: bool = False, riser_mode: RiserConfigurationMode = RiserConfigurationMode.SINGLE, auxiliary_riser_pipe: PipeSnapshotSI | None = None
 dataclass ResolvedEvaporatorFlowSI: mass_flow_kg_s: float, min_load_fraction: float, outlet_temp_k: float | None, outlet_enthalpy_j_kg: float | None, p_evap_pa: float | None, warnings: tuple[ValidationIssue, ...] = ()
 dataclass ResolvedCompressorDischargeSI: p_discharge_pa: float, t_discharge_k: float, h_discharge_j_kg: float, p_suction_pa: float
 def default_node_params_for_kind(kind: NodeDeviceKind) -> NodeEngineeringParamsSI
@@ -543,7 +499,6 @@ def resolve_evaporator_flow_si(evap: EvaporatorParamsSI, zone_params: ZoneEngine
 def resolve_compressor_discharge_state_si(comp: CompressorParamsSI, fluid_name: str, *, sat_ref: SaturationReference=SaturationReference.DEW) -> ResolvedCompressorDischargeSI
 def resolve_condenser_outlet_state_si(cond: CondenserParamsSI, fluid_name: str, *, sat_ref: SaturationReference=SaturationReference.BUBBLE) -> FluidStateSI
 def resolve_valve_node_zeta_si(valve: ValveNodeParamsSI, inner_diameter_m: float, roughness_m: float=1.5e-06) -> float
-def resolve_edge_insulation_heat_si(edge_params: EdgeEngineeringParamsSI, zone_params: ZoneEngineeringParamsSI, *, pipe: PipeSnapshotSI, length_m: float, fluid_temp_k: float, manual_ambient_heat_w: float=0.0) -> tuple[float, PipeInsulationResultSI | None]
 def compute_diversified_edge_flow_si(sum_leaf_flows_kg_s: float, max_single_leaf_flow_kg_s: float, active_leaf_count: int, simultaneity_factor: float=1.0) -> float
 
 ### src/coolnet/project/history.py
@@ -841,7 +796,7 @@ class SchematicCanvasV2Error(ValueError)
 class ColorSchemeMode(StrEnum): DIAGNOSTIC='diagnostic', ZONE='zone'
 class EditorToolMode(StrEnum): SELECT='select', PLACE_NODE='place_node', DRAW_EDGE='draw_edge', CALIBRATE_UNDERLAY='calibrate_underlay', MEASURE_RULER='measure_ruler'
 class SchematicCanvasV2(ttk.Frame)
-  def __init__(self, master: tk.Misc, session: ProjectSessionController, catalog_repo: CatalogRepository, *, width: int=800, height: int=560, grid_step: float=DEFAULT_GRID_STEP, snap_to_grid: bool=True, show_grid: bool=True, on_selection_changed: Callable[[SessionSelectionState], None] | None=None, on_project_mutated: Callable[[], None] | None=None, on_open_in_quick_pipe: Callable[[str], None] | None=None, on_open_in_fittings: Callable[[str], None] | None=None, on_status_message: Callable[[str], None] | None=None, on_calibration_points_selected: Callable[[CanvasPoint2D, CanvasPoint2D], None] | None=None, on_ruler_updated: Callable[[RulerMeasurement2D | None], None] | None=None) -> None
+  def __init__(self, master: tk.Misc, session: ProjectSessionController, catalog_repo: CatalogRepository, *, width: int=800, height: int=560, grid_step: float=DEFAULT_GRID_STEP, snap_to_grid: bool=True, show_grid: bool=True, on_selection_changed: Callable[[SessionSelectionState], None] | None=None, on_project_mutated: Callable[[], None] | None=None, on_open_in_quick_pipe: Callable[[str], None] | None=None, on_status_message: Callable[[str], None] | None=None, on_calibration_points_selected: Callable[[CanvasPoint2D, CanvasPoint2D], None] | None=None, on_ruler_updated: Callable[[RulerMeasurement2D | None], None] | None=None) -> None
   @property def last_underlay_frame(self) -> RenderedUnderlayFrame | None
   def destroy(self) -> None
   @property def canvas(self) -> tk.Canvas
@@ -1027,7 +982,7 @@ def classify_node_visual_level(node_id: str, zone: ProjectZoneSI, zone_report: Z
 def build_zone_presentation(zone: ProjectZoneSI, prefs: DisplayPreferencesSI, zone_report: ZoneCalculationReportSI | None=None) -> ZonePresentationView
 
 ### src/coolnet/ui/workbench_helpers.py
-int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_topology, coolnet.core.refrigeration_diag, coolnet.core.thermo, coolnet.project.element_params, coolnet.project.models, coolnet.project.runner, coolnet.ui.canvas_geometry, coolnet.ui.unit_presenter
+int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_topology, coolnet.core.refrigeration_diag, coolnet.core.thermo, coolnet.project.element_params, coolnet.project.models, coolnet.project.runner, coolnet.ui.canvas_geometry, coolnet.ui.unit_presenter
 class WorkbenchHelperError(ValueError)
 class SchematicSymbolKind(StrEnum): EVAPORATOR='evaporator', COMPRESSOR='compressor', CONDENSER='condenser', TEE='tee', VALVE='valve'
 dataclass TwoLineEdgeLabel: line1: str, line2: str, full_text: str
@@ -1035,7 +990,6 @@ dataclass LabelPlacement2D: center_px: CanvasPoint2D, bbox_px: CanvasRect2D, col
 dataclass QuickFixSuggestion: edge_id: str, step_direction: int, current_pipe: PipeSnapshotSI, suggested_pipe: PipeSnapshotSI, button_text_ascii_pl: str, reason_ascii_pl: str
 dataclass SaturationRowSI: p_sat_pa: float, t_bubble_k: float, t_dew_k: float, glide_k: float, rho_liq_kg_m3: float, rho_vap_kg_m3: float, h_latent_j_kg: float
 dataclass FluidStateCalcResultSI: fluid: str, p_abs_pa: float, t_k: float, rho_kg_m3: float, h_j_kg: float, s_j_kg_k: float, quality: float | None, phase: PhaseRegion, t_bubble_k: float | None, t_dew_k: float | None, superheat_k: float | None, subcooling_k: float | None
-dataclass ValveLossConversionSI: inner_diameter_m: float, friction_factor: float, zeta: float, kv_m3_h: float | None, leq_m: float, leq_over_d: float
 def role_to_ascii_pl(role: NodeRole) -> str
 def zone_type_to_ascii_pl(zone_type: PipelineZone) -> str
 def visual_level_to_ascii_pl(level: VisualDiagnosticLevel) -> str
@@ -1054,4 +1008,3 @@ def reverse_zone_edge(zone: ProjectZoneSI, edge_id: str) -> ProjectZoneSI
 def duplicate_zone_node(zone: ProjectZoneSI, node_id: str, *, offset: CanvasPoint2D=_DEFAULT_DUPLICATE_OFFSET_PX) -> tuple[ProjectZoneSI, ProjectNodeSI]
 def build_saturation_table_si(fluid_name: str, *, t_min_k: float=243.15, t_max_k: float=323.15, step_k: float=5.0, reference: SaturationReference=SaturationReference.DEW) -> tuple[SaturationRowSI, ...]
 def evaluate_fluid_point_si(fluid_name: str, p_abs_pa: float, *, t_k: float | None=None, superheat_k: float | None=None, subcooling_k: float | None=None) -> FluidStateCalcResultSI
-def convert_local_loss_metrics_si(inner_diameter_m: float, *, roughness_m: float=1.5e-06, friction_factor: float | None=None, zeta: float | None=None, kv_m3_h: float | None=None, leq_m: float | None=None, leq_over_d: float | None=None) -> ValveLossConversionSI

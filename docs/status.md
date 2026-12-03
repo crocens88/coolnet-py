@@ -22,7 +22,7 @@
 - **[ARCHIVE TAG]** Stan przed cieciem zamrozony w Git jako `v0.8.0-alpha` (baza referencyjna dla przyszlej Fazy 4).
 
 ### [TODO] Nowy cykl rozwojowy (4 Fazy wg `docs/plan_ramowy.md`)
-1. **[READY] Faza 1 — Ciecie balastu i czysta baza (`v0.9.0-clean`, `docs/zeszyt_10_ciecie_balastu.md`):** odciecie izolacji, norm i BOM/OPEX, zachowanie podkladu PDF/PNG z kalibracja i miarka oraz recznego `ambient_heat_w`, cicha migracja projektu do `v3`, usuniecie plotna v1 i redukcja UI do 3 zakladek (`network`, `quick_pipe`, `fluid`).
+1. **[IN PROGRESS] Faza 1 — Ciecie balastu i czysta baza (`v0.9.0-clean`, `docs/zeszyt_10_ciecie_balastu.md`):** odciecie izolacji, norm i BOM/OPEX, zachowanie podkladu PDF/PNG z kalibracja i miarka oraz recznego `ambient_heat_w`, cicha migracja projektu do `v3`, usuniecie plotna v1 i redukcja UI do 3 zakladek (`network`, `quick_pipe`, `fluid`).
 2. **[TODO] Faza 2 — Maksymalny, spojny rdzen termodynamiczno-kinetyczny (`v0.10.0-core`, Zeszyt 11):** powiazanie stref w ramach jednego obiegu, wzmocniony auto-dobor z uzasadnieniem odrzucen, dobor armatury koncowej ($K_v$, dyspozycyjne $\Delta p$), ustrukturyzowany model diagnostyki/alarmow oraz pakiet walidacji krzyzowej.
 3. **[TODO] Faza 3 — Burza mozgow UX i czysty interfejs graficzny (`v1.0.0`, Zeszyt 12):** obowiazkowa sesja projektowa UX przed kodowaniem; dopracowane plotno 2D, podglad czynnikow, przeprojektowany dolny panel alarmow, zapis/odczyt/eksporty.
 4. **[TODO] Faza 4 — Modulowe dokladanie rozszerzen (`v1.1+`, Zeszyty 13+):** pojedyncze wpinanie funkcji na czysty rdzen (priorytet 1: izolacja cieplna i punkt rosy; dalej: normy EN 378/F-gaz/PED, podklad CAD + DXF, BOM/OPEX, wykres log(p)-h i `.exe`).
@@ -41,4 +41,6 @@
 - **ADR-RESET-02 (Zeszyt 10):** Decyzje zakresowe dla Fazy 1: (1) podklad architektoniczny PNG/JPG/PDF z kalibracja 2-punktowa i miarka oraz zaleznosci `Pillow`/`pypdfium2` zostaja w bazie glownej `v0.9.0-clean`; (2) na odcinku zostaje reczne pole `ambient_heat_w` (`0.0 W` domyslnie) bez modelu otulin i punktu rosy; (3) migracja `v0..v2 -> v3` przebiega po cichu; (4) powloka UI zostaje zawezona do 3 modulow (`network` jako widok domyslny, `quick_pipe`, `fluid`).
 
 ## 6. Dokladny nastepny krok
-- **Zeszyt 10 (`docs/zeszyt_10_ciecie_balastu.md`) zatwierdzony i zapisany** (3 sesje z rownoleglymi sciezkami Programistow A/B i bramka QA). Kolejny krok: opracowanie Zeszytu 11 (Faza 2) lub start realizacji Sesji 1 Zeszytu 10.
+- **Postep Zeszytu 10 (`v0.9.0-clean`):** Sesja 0 [DONE], Sesja 1 (Kroki 1A, 1B, 1C) [DONE], Sesja 2 / Kroki 2A i 2B (`compliance.py` i `thermal_insulation.py` usuniete, `element_params.py`, `runner.py`, `workbench_helpers.py` i `schematic_canvas_v2.py` oczyszczone) [DONE].
+- **Kolejny krok na start nastepnego czatu:** Sesja 2 / Krok 2C (podniesienie `PROJECT_SCHEMA_VERSION = 3` w `models.py`, cicha migracja `0 -> 1 -> 2 -> 3` w `persistence.py` oraz szablony `templates.py`), a nastepnie Sesja 3 (higiena starych testow, niezalezne QA i tag `v0.9.0-clean`).
+- **Pliki do zalaczenia w nowym czacie `/boss`:** `docs/status.md`, `docs/mapa_kodu.md`, `docs/zeszyt_10_ciecie_balastu.md`.

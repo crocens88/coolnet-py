@@ -9,7 +9,6 @@ from typing import Any
 
 from coolnet.catalog.losses import KV_ZETA_FACTOR_SI, crane_turbulent_friction_factor
 from coolnet.catalog.models import PipeSnapshotSI, pipe_snapshot_from_dict, pipe_snapshot_to_dict
-from coolnet.core.compliance import AccessCategory, LocationClass
 from coolnet.core.cycle_balance import (
     CycleBalanceError,
     CycleBalanceInputSI,
@@ -21,14 +20,6 @@ from coolnet.core.secondary_fluids import (
     SecondaryFluidError,
     mass_flow_from_heat_power_si,
     secondary_fluid_state_si,
-)
-from coolnet.core.thermal_insulation import (
-    DEFAULT_DEW_MARGIN_K,
-    DEFAULT_ELASTOMERIC_LAMBDA_W_M_K,
-    PipeInsulationInputSI,
-    PipeInsulationResultSI,
-    ThermalInsulationError,
-    evaluate_pipe_insulation_si,
 )
 from coolnet.core.thermo import (
     CP,
@@ -93,11 +84,6 @@ class ValveNodeLossMode(StrEnum):
     LEQ_OVER_D = "leq_over_d"
 
 
-class EdgeHeatGainMode(StrEnum):
-    MANUAL_WATTS = "manual_watts"
-    INSULATION_CALC = "insulation_calc"
-
-
 class RiserConfigurationMode(StrEnum):
     SINGLE = "single"
     DOUBLE_RISER = "double_riser"
@@ -155,22 +141,11 @@ def _parse_optional_enum(value: Any, enum_cls: type[StrEnum], name: str) -> Any:
 
 @dataclass(frozen=True)
 class ZoneEngineeringParamsSI:
-    ambient_temp_k: float = 298.15
-    ambient_rh: float = 0.60
-    ambient_air_velocity_m_s: float = 0.0
-    dew_point_margin_k: float = DEFAULT_DEW_MARGIN_K
     simultaneity_factor: float = 1.0
     liquid_supply_p_high_pa: float | None = None
     liquid_supply_t_cond_sat_k: float | None = 313.15
     liquid_supply_subcooling_k: float | None = 4.0
     liquid_supply_t_k: float | None = None
-    room_volume_m3: float = 100.0
-    access_category: AccessCategory = AccessCategory.GENERAL_A
-    location_class: LocationClass = LocationClass.CLASS_II
-    equipment_extra_charge_kg: float = 0.0
-    is_hermetic: bool = False
-    has_leak_detection: bool = False
-    has_additional_safety_measures: bool = False
 
 
 @dataclass(frozen=True)
@@ -255,13 +230,6 @@ class EdgeEngineeringParamsSI:
     lock_diameter: bool = False
     riser_mode: RiserConfigurationMode = RiserConfigurationMode.SINGLE
     auxiliary_riser_pipe: PipeSnapshotSI | None = None
-    heat_gain_mode: EdgeHeatGainMode = EdgeHeatGainMode.MANUAL_WATTS
-    insulation_preset_id: str = "elastomeric_foam"
-    insulation_thickness_m: float = 0.019
-    insulation_conductivity_w_m_k: float = DEFAULT_ELASTOMERIC_LAMBDA_W_M_K
-    ambient_temp_k_override: float | None = None
-    ambient_rh_override: float | None = None
-    air_velocity_m_s_override: float | None = None
 
 
 @dataclass(frozen=True)
@@ -319,23 +287,9 @@ def validate_zone_engineering_params_si(
 ) -> ZoneEngineeringParamsSI:
     if not isinstance(params, ZoneEngineeringParamsSI):
         raise ElementParamsError(f"Expected ZoneEngineeringParamsSI, got {type(params).__name__}")
-    amb_t = _check_positive(
-        _check_finite_number(params.ambient_temp_k, "ambient_temp_k"), "ambient_temp_k"
-    )
-    amb_rh = _check_finite_number(params.ambient_rh, "ambient_rh")
-    if not (0.0 <= amb_rh <= 1.0):
-        raise ElementParamsError(f"ambient_rh must be in [0.0, 1.0], got {amb_rh}")
-    amb_v = _check_non_negative(
-        _check_finite_number(params.ambient_air_velocity_m_s, "ambient_air_velocity_m_s"),
-        "ambient_air_velocity_m_s",
-    )
-    dew_margin = _check_non_negative(
-        _check_finite_number(params.dew_point_margin_k, "dew_point_margin_k"),
-        "dew_point_margin_k",
-    )
     sim = _check_finite_number(params.simultaneity_factor, "simultaneity_factor")
-    if not (0.1 <= sim <= 1.0):
-        raise ElementParamsError(f"simultaneity_factor must be in [0.1, 1.0], got {sim}")
+    if not (0.0 < sim <= 1.0):
+        raise ElementParamsError(f"simultaneity_factor must be in (0.0, 1.0], got {sim}")
     p_high = _check_optional_finite_number(
         params.liquid_supply_p_high_pa, "liquid_supply_p_high_pa"
     )
@@ -354,37 +308,12 @@ def validate_zone_engineering_params_si(
     t_liq = _check_optional_finite_number(params.liquid_supply_t_k, "liquid_supply_t_k")
     if t_liq is not None:
         _check_positive(t_liq, "liquid_supply_t_k")
-    room_vol = _check_positive(
-        _check_finite_number(params.room_volume_m3, "room_volume_m3"), "room_volume_m3"
-    )
-    access_cat = _parse_enum(params.access_category, AccessCategory, "access_category")
-    loc_class = _parse_enum(params.location_class, LocationClass, "location_class")
-    extra_charge = _check_non_negative(
-        _check_finite_number(params.equipment_extra_charge_kg, "equipment_extra_charge_kg"),
-        "equipment_extra_charge_kg",
-    )
-    is_hermetic = _check_bool(params.is_hermetic, "is_hermetic")
-    has_leak = _check_bool(params.has_leak_detection, "has_leak_detection")
-    has_safety = _check_bool(
-        params.has_additional_safety_measures, "has_additional_safety_measures"
-    )
     return ZoneEngineeringParamsSI(
-        ambient_temp_k=amb_t,
-        ambient_rh=amb_rh,
-        ambient_air_velocity_m_s=amb_v,
-        dew_point_margin_k=dew_margin,
         simultaneity_factor=sim,
         liquid_supply_p_high_pa=p_high,
         liquid_supply_t_cond_sat_k=t_cond,
         liquid_supply_subcooling_k=sc_k,
         liquid_supply_t_k=t_liq,
-        room_volume_m3=room_vol,
-        access_category=access_cat,
-        location_class=loc_class,
-        equipment_extra_charge_kg=extra_charge,
-        is_hermetic=is_hermetic,
-        has_leak_detection=has_leak,
-        has_additional_safety_measures=has_safety,
     )
 
 
@@ -658,67 +587,21 @@ def validate_edge_engineering_params_si(
         raise ElementParamsError(
             f"auxiliary_riser_pipe must be PipeSnapshotSI or None, got {type(aux_pipe).__name__}"
         )
-    heat_mode = _parse_enum(params.heat_gain_mode, EdgeHeatGainMode, "heat_gain_mode")
-    if not isinstance(params.insulation_preset_id, str) or not params.insulation_preset_id.strip():
-        raise ElementParamsError("insulation_preset_id must be a non-empty string")
-    thick = _check_non_negative(
-        _check_finite_number(params.insulation_thickness_m, "insulation_thickness_m"),
-        "insulation_thickness_m",
-    )
-    cond_w = _check_positive(
-        _check_finite_number(
-            params.insulation_conductivity_w_m_k, "insulation_conductivity_w_m_k"
-        ),
-        "insulation_conductivity_w_m_k",
-    )
-    amb_t_ov = _check_optional_finite_number(
-        params.ambient_temp_k_override, "ambient_temp_k_override"
-    )
-    if amb_t_ov is not None:
-        _check_positive(amb_t_ov, "ambient_temp_k_override")
-    amb_rh_ov = _check_optional_finite_number(
-        params.ambient_rh_override, "ambient_rh_override"
-    )
-    if amb_rh_ov is not None and not (0.0 <= amb_rh_ov <= 1.0):
-        raise ElementParamsError(f"ambient_rh_override must be in [0.0, 1.0], got {amb_rh_ov}")
-    amb_v_ov = _check_optional_finite_number(
-        params.air_velocity_m_s_override, "air_velocity_m_s_override"
-    )
-    if amb_v_ov is not None:
-        _check_non_negative(amb_v_ov, "air_velocity_m_s_override")
     return EdgeEngineeringParamsSI(
         lock_diameter=lock_diam,
         riser_mode=riser_mode,
         auxiliary_riser_pipe=aux_pipe,
-        heat_gain_mode=heat_mode,
-        insulation_preset_id=params.insulation_preset_id,
-        insulation_thickness_m=thick,
-        insulation_conductivity_w_m_k=cond_w,
-        ambient_temp_k_override=amb_t_ov,
-        ambient_rh_override=amb_rh_ov,
-        air_velocity_m_s_override=amb_v_ov,
     )
 
 
 def zone_engineering_params_to_dict(params: ZoneEngineeringParamsSI) -> dict[str, Any]:
     validated = validate_zone_engineering_params_si(params)
     return {
-        "ambient_temp_k": validated.ambient_temp_k,
-        "ambient_rh": validated.ambient_rh,
-        "ambient_air_velocity_m_s": validated.ambient_air_velocity_m_s,
-        "dew_point_margin_k": validated.dew_point_margin_k,
         "simultaneity_factor": validated.simultaneity_factor,
         "liquid_supply_p_high_pa": validated.liquid_supply_p_high_pa,
         "liquid_supply_t_cond_sat_k": validated.liquid_supply_t_cond_sat_k,
         "liquid_supply_subcooling_k": validated.liquid_supply_subcooling_k,
         "liquid_supply_t_k": validated.liquid_supply_t_k,
-        "room_volume_m3": validated.room_volume_m3,
-        "access_category": validated.access_category.value,
-        "location_class": validated.location_class.value,
-        "equipment_extra_charge_kg": validated.equipment_extra_charge_kg,
-        "is_hermetic": validated.is_hermetic,
-        "has_leak_detection": validated.has_leak_detection,
-        "has_additional_safety_measures": validated.has_additional_safety_measures,
     }
 
 
@@ -731,12 +614,6 @@ def zone_engineering_params_from_dict(
         raise ElementParamsError(f"Expected Mapping or None, got {type(payload).__name__}")
     defaults = ZoneEngineeringParamsSI()
     obj = ZoneEngineeringParamsSI(
-        ambient_temp_k=payload.get("ambient_temp_k", defaults.ambient_temp_k),
-        ambient_rh=payload.get("ambient_rh", defaults.ambient_rh),
-        ambient_air_velocity_m_s=payload.get(
-            "ambient_air_velocity_m_s", defaults.ambient_air_velocity_m_s
-        ),
-        dew_point_margin_k=payload.get("dew_point_margin_k", defaults.dew_point_margin_k),
         simultaneity_factor=payload.get("simultaneity_factor", defaults.simultaneity_factor),
         liquid_supply_p_high_pa=payload.get(
             "liquid_supply_p_high_pa", defaults.liquid_supply_p_high_pa
@@ -748,17 +625,6 @@ def zone_engineering_params_from_dict(
             "liquid_supply_subcooling_k", defaults.liquid_supply_subcooling_k
         ),
         liquid_supply_t_k=payload.get("liquid_supply_t_k", defaults.liquid_supply_t_k),
-        room_volume_m3=payload.get("room_volume_m3", defaults.room_volume_m3),
-        access_category=payload.get("access_category", defaults.access_category),
-        location_class=payload.get("location_class", defaults.location_class),
-        equipment_extra_charge_kg=payload.get(
-            "equipment_extra_charge_kg", defaults.equipment_extra_charge_kg
-        ),
-        is_hermetic=payload.get("is_hermetic", defaults.is_hermetic),
-        has_leak_detection=payload.get("has_leak_detection", defaults.has_leak_detection),
-        has_additional_safety_measures=payload.get(
-            "has_additional_safety_measures", defaults.has_additional_safety_measures
-        ),
     )
     return validate_zone_engineering_params_si(obj)
 
@@ -1004,13 +870,6 @@ def edge_engineering_params_to_dict(params: EdgeEngineeringParamsSI) -> dict[str
             if validated.auxiliary_riser_pipe is not None
             else None
         ),
-        "heat_gain_mode": validated.heat_gain_mode.value,
-        "insulation_preset_id": validated.insulation_preset_id,
-        "insulation_thickness_m": validated.insulation_thickness_m,
-        "insulation_conductivity_w_m_k": validated.insulation_conductivity_w_m_k,
-        "ambient_temp_k_override": validated.ambient_temp_k_override,
-        "ambient_rh_override": validated.ambient_rh_override,
-        "air_velocity_m_s_override": validated.air_velocity_m_s_override,
     }
 
 
@@ -1036,19 +895,6 @@ def edge_engineering_params_from_dict(
         lock_diameter=payload.get("lock_diameter", d.lock_diameter),
         riser_mode=payload.get("riser_mode", d.riser_mode),
         auxiliary_riser_pipe=aux_pipe,
-        heat_gain_mode=payload.get("heat_gain_mode", d.heat_gain_mode),
-        insulation_preset_id=payload.get("insulation_preset_id", d.insulation_preset_id),
-        insulation_thickness_m=payload.get("insulation_thickness_m", d.insulation_thickness_m),
-        insulation_conductivity_w_m_k=payload.get(
-            "insulation_conductivity_w_m_k", d.insulation_conductivity_w_m_k
-        ),
-        ambient_temp_k_override=payload.get(
-            "ambient_temp_k_override", d.ambient_temp_k_override
-        ),
-        ambient_rh_override=payload.get("ambient_rh_override", d.ambient_rh_override),
-        air_velocity_m_s_override=payload.get(
-            "air_velocity_m_s_override", d.air_velocity_m_s_override
-        ),
     )
     return validate_edge_engineering_params_si(obj)
 
@@ -1373,60 +1219,6 @@ def resolve_valve_node_zeta_si(
         f_turb = crane_turbulent_friction_factor(d_in, rough)
         return f_turb * v_valve.leq_over_d
     return KV_ZETA_FACTOR_SI * (d_in**4) / (v_valve.kv_m3_h**2)
-
-
-def resolve_edge_insulation_heat_si(
-    edge_params: EdgeEngineeringParamsSI,
-    zone_params: ZoneEngineeringParamsSI,
-    *,
-    pipe: PipeSnapshotSI,
-    length_m: float,
-    fluid_temp_k: float,
-    manual_ambient_heat_w: float = 0.0,
-) -> tuple[float, PipeInsulationResultSI | None]:
-    v_edge = validate_edge_engineering_params_si(edge_params)
-    v_zone = validate_zone_engineering_params_si(zone_params)
-    if not isinstance(pipe, PipeSnapshotSI):
-        raise ElementParamsError(f"Expected PipeSnapshotSI, got {type(pipe).__name__}")
-    l_m = _check_positive(_check_finite_number(length_m, "length_m"), "length_m")
-    t_fluid = _check_positive(_check_finite_number(fluid_temp_k, "fluid_temp_k"), "fluid_temp_k")
-    q_man = _check_finite_number(manual_ambient_heat_w, "manual_ambient_heat_w")
-
-    if v_edge.heat_gain_mode == EdgeHeatGainMode.MANUAL_WATTS:
-        return (q_man, None)
-
-    amb_t = (
-        v_edge.ambient_temp_k_override
-        if v_edge.ambient_temp_k_override is not None
-        else v_zone.ambient_temp_k
-    )
-    amb_rh = (
-        v_edge.ambient_rh_override
-        if v_edge.ambient_rh_override is not None
-        else v_zone.ambient_rh
-    )
-    amb_v = (
-        v_edge.air_velocity_m_s_override
-        if v_edge.air_velocity_m_s_override is not None
-        else v_zone.ambient_air_velocity_m_s
-    )
-    ins_input = PipeInsulationInputSI(
-        outer_diameter_m=pipe.outer_diameter_m,
-        length_m=l_m,
-        fluid_temp_k=t_fluid,
-        ambient_temp_k=amb_t,
-        relative_humidity=amb_rh,
-        thickness_m=v_edge.insulation_thickness_m,
-        conductivity_w_m_k=v_edge.insulation_conductivity_w_m_k,
-        air_velocity_m_s=amb_v,
-        inner_diameter_m=pipe.inner_diameter_m,
-        dew_point_margin_k=v_zone.dew_point_margin_k,
-    )
-    try:
-        res = evaluate_pipe_insulation_si(ins_input)
-    except ThermalInsulationError as exc:
-        raise ElementParamsError(f"Pipe insulation evaluation failed: {exc}") from exc
-    return (res.ambient_heat_w, res)
 
 
 def compute_diversified_edge_flow_si(

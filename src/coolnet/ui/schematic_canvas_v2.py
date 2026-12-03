@@ -230,7 +230,6 @@ class SchematicCanvasV2(ttk.Frame):
         on_selection_changed: Callable[[SessionSelectionState], None] | None = None,
         on_project_mutated: Callable[[], None] | None = None,
         on_open_in_quick_pipe: Callable[[str], None] | None = None,
-        on_open_in_fittings: Callable[[str], None] | None = None,
         on_status_message: Callable[[str], None] | None = None,
         on_calibration_points_selected: (
             Callable[[CanvasPoint2D, CanvasPoint2D], None] | None
@@ -251,7 +250,6 @@ class SchematicCanvasV2(ttk.Frame):
         self._on_selection_changed = on_selection_changed
         self._on_project_mutated = on_project_mutated
         self._on_open_in_quick_pipe = on_open_in_quick_pipe
-        self._on_open_in_fittings = on_open_in_fittings
         self._on_status_message = on_status_message
         self._on_calibration_points_selected = on_calibration_points_selected
         self._on_ruler_updated = on_ruler_updated
@@ -1778,7 +1776,6 @@ class SchematicCanvasV2(ttk.Frame):
             )
             items.append(("Odwroc kierunek rury", lambda e=eid: self._ignore(self.reverse_edge(e))))
             items.append(("Otworz w Szybka rura", lambda e=eid: self._open_quick_pipe_cmd(e)))
-            items.append(("Otworz w Ksztaltki", lambda e=eid: self._open_fittings_cmd(e)))
             items.append(("", None))
             items.append(
                 (
@@ -2086,10 +2083,6 @@ class SchematicCanvasV2(ttk.Frame):
     def _open_quick_pipe_cmd(self, edge_id: str) -> None:
         if self._on_open_in_quick_pipe is not None:
             self._on_open_in_quick_pipe(edge_id)
-
-    def _open_fittings_cmd(self, edge_id: str) -> None:
-        if self._on_open_in_fittings is not None:
-            self._on_open_in_fittings(edge_id)
 
     def _update_hover_tooltip(self, sx: float, sy: float) -> None:
         zone = self._get_active_zone()

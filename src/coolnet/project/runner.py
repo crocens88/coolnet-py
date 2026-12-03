@@ -60,7 +60,6 @@ from coolnet.core.secondary_fluids import SecondaryFluidError, secondary_fluid_s
 from coolnet.core.thermo import (
     SaturationReference,
     ThermoError,
-    saturation_from_pressure_si,
     state_from_ph_si,
 )
 from coolnet.core.two_phase import (
@@ -77,13 +76,11 @@ from coolnet.core.validation import (
 )
 from coolnet.project.element_params import (
     EdgeEngineeringParamsSI,
-    EdgeHeatGainMode,
     ElementParamsError,
     NodeDeviceKind,
     RiserConfigurationMode,
     ZoneEngineeringParamsSI,
     compute_diversified_edge_flow_si,
-    resolve_edge_insulation_heat_si,
     resolve_evaporator_flow_si,
     resolve_valve_node_zeta_si,
 )
@@ -243,50 +240,6 @@ def check_zone_readiness_si(zone: ProjectZoneSI) -> tuple[ValidationIssue, ...]:
     return tuple(issues)
 
 
-def _estimate_zone_fluid_temp_k(zone: ProjectZoneSI) -> float:
-    calc = zone.calculation
-    if calc.root_thermal is not None and calc.root_thermal.t_k is not None:
-        return calc.root_thermal.t_k
-    for lt in calc.leaf_thermal_specs:
-        if lt.thermal.t_k is not None:
-            return lt.thermal.t_k
-    for node in zone.nodes:
-        if (
-            node.engineering is not None
-            and node.engineering.device_kind == NodeDeviceKind.EVAPORATOR
-            and node.engineering.evaporator is not None
-        ):
-            evap = node.engineering.evaporator
-            if zone.secondary_fluid is not None:
-                return evap.secondary_supply_temp_k
-            if evap.t_evap_sat_k is not None:
-                if zone.zone_type == PipelineZone.SUCTION:
-                    return evap.t_evap_sat_k + evap.useful_superheat_k
-                return evap.t_evap_sat_k
-    if calc.root_pressure_pa is not None and zone.fluid_name is not None:
-        try:
-            sat = saturation_from_pressure_si(zone.fluid_name, calc.root_pressure_pa)
-            if calc.root_thermal is not None and calc.root_thermal.subcooling_k is not None:
-                return sat.t_bubble_k - calc.root_thermal.subcooling_k
-            if calc.root_thermal is not None and calc.root_thermal.superheat_k is not None:
-                return sat.t_dew_k + calc.root_thermal.superheat_k
-            return sat.t_dew_k
-        except ThermoError:
-            pass
-    if zone.zone_type == PipelineZone.DISCHARGE:
-        return 343.15
-    if zone.zone_type == PipelineZone.LIQUID:
-        if zone.engineering is not None and zone.engineering.liquid_supply_t_k is not None:
-            return zone.engineering.liquid_supply_t_k
-        if zone.engineering is not None and zone.engineering.liquid_supply_t_cond_sat_k is not None:
-            sc = zone.engineering.liquid_supply_subcooling_k or 0.0
-            return zone.engineering.liquid_supply_t_cond_sat_k - sc
-        return 308.15
-    if zone.zone_type == PipelineZone.SECONDARY_FLUID:
-        return 269.15
-    return 268.15
-
-
 def _compute_valve_zeta_additions(zone: ProjectZoneSI) -> dict[str, float]:
     in_edges: dict[str, list[str]] = {n.node_id: [] for n in zone.nodes}
     out_edges: dict[str, list[str]] = {n.node_id: [] for n in zone.nodes}
@@ -322,14 +275,6 @@ def _compute_valve_zeta_additions(zone: ProjectZoneSI) -> dict[str, float]:
 def build_zone_network_input_si(zone: ProjectZoneSI) -> ZoneNetworkInputSI:
     """Map a ProjectZoneSI into a stateless ZoneNetworkInputSI, stripping 2D canvas geometry."""
     valve_zeta = _compute_valve_zeta_additions(zone)
-    has_ins_calc = any(
-        e.engineering is not None
-        and e.engineering.heat_gain_mode == EdgeHeatGainMode.INSULATION_CALC
-        for e in zone.edges
-    )
-    z_eng = zone.engineering if zone.engineering is not None else ZoneEngineeringParamsSI()
-    fluid_t_k = _estimate_zone_fluid_temp_k(zone) if has_ins_calc else 268.15
-
     nodes = tuple(
         NetworkNodeInputSI(
             node_id=node.node_id,
@@ -342,19 +287,6 @@ def build_zone_network_input_si(zone: ProjectZoneSI) -> ZoneNetworkInputSI:
     built_edges: list[NetworkEdgeInputSI] = []
     for edge in zone.edges:
         zeta_val = edge.zeta_extra + valve_zeta.get(edge.edge_id, 0.0)
-        heat_val = edge.ambient_heat_w
-        if (
-            edge.engineering is not None
-            and edge.engineering.heat_gain_mode == EdgeHeatGainMode.INSULATION_CALC
-        ):
-            heat_val, _ = resolve_edge_insulation_heat_si(
-                edge.engineering,
-                z_eng,
-                pipe=edge.pipe,
-                length_m=edge.length_m,
-                fluid_temp_k=fluid_t_k,
-                manual_ambient_heat_w=edge.ambient_heat_w,
-            )
         built_edges.append(
             NetworkEdgeInputSI(
                 edge_id=edge.edge_id,
@@ -366,7 +298,7 @@ def build_zone_network_input_si(zone: ProjectZoneSI) -> ZoneNetworkInputSI:
                 fittings=edge.fittings,
                 area_changes=edge.area_changes,
                 zeta_extra=zeta_val,
-                ambient_heat_w=heat_val,
+                ambient_heat_w=edge.ambient_heat_w,
             )
         )
     return ZoneNetworkInputSI(

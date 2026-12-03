@@ -77,6 +77,10 @@
 | 2026-12-03 10:59 | s1_k1b_engineering_cards_clean | Programista | auto | default | 1 | 1305 | 12693 | - | FAIL | src\coolnet\ui\engineering_cards.py; tests\test_engineering_cards_clean.py | poprawka 1 |
 | 2026-12-03 11:00 | s1_k1b_engineering_cards_clean | Programista | auto | default | 2 | 1309 | 12784 | - | FAIL | src\coolnet\ui\engineering_cards.py; tests\test_engineering_cards_clean.py | poprawka 2 |
 | 2026-12-03 11:06 | s1_k1b_engineering_cards_clean_fix | Programista | auto | default | 1 | 1314 | 12818 | - | OK | src\coolnet\ui\engineering_cards.py; tests\test_engineering_cards_clean.py | poprawka kontekstu Patch-File |
+| 2026-12-03 11:45 | sesja2_krok2b_workbench_canvas_clean | Programista | auto | default | 0 | 3331 | 32044 | - | FAIL | src\coolnet\ui\workbench_helpers.py; src\coolnet\ui\schematic_canvas_v2.py; tests\test_workbench_canvas_clean.py | wdrozenie |
+| 2026-12-03 11:46 | sesja2_krok2b_workbench_canvas_clean | Programista | auto | default | 1 | 3333 | 32067 | - | FAIL | src\coolnet\ui\workbench_helpers.py; src\coolnet\ui\schematic_canvas_v2.py; tests\test_workbench_canvas_clean.py | poprawka 1 |
+| 2026-12-03 11:47 | sesja2_krok2b_workbench_canvas_clean | Programista | auto | default | 2 | 3334 | 32078 | - | OK | src\coolnet\ui\workbench_helpers.py; src\coolnet\ui\schematic_canvas_v2.py; tests\test_workbench_canvas_clean.py | poprawka 2 |
+| 2026-12-03 11:54 | sesja2_krok2a_fix_test | Programista | auto | default | 1 | 201 | 1678 | - | FAIL | tests\test_element_params_clean.py | korekta kontraktow solvera sieci w tescie |
 
 ## Podsumowanie wedlug modelu
 
@@ -86,4 +90,4 @@
 | Carbon | 13 | 25 | 18955 | 187662 | 14436 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |
 | Gemini | 1 | 1 | 5699 | 79098 | 79098 | - |
-| auto | 6 | 5 | 11418 | 111221 | 18537 | - |
+| auto | 10 | 9 | 21617 | 209088 | 20909 | - |
