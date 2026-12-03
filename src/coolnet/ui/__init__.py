@@ -4,13 +4,6 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from coolnet.ui.bom_opex import (
-        OpexComparisonResult,
-        PriceCatalog,
-        ProjectBomCostReport,
-        compare_pipe_opex_capex,
-        compute_project_bom_and_cost,
-    )
     from coolnet.ui.calc_coordinator import (
         CalculationCoordinator,
         CoordinatorSnapshot,
@@ -47,16 +40,11 @@ _EXPORTS: dict[str, str] = {
     "DisplayQuantityKind": "coolnet.ui.unit_presenter",
     "InspectorFieldBuffer": "coolnet.ui.unit_presenter",
     "MainWindowError": "coolnet.ui.main_window",
-    "OpexComparisonResult": "coolnet.ui.bom_opex",
-    "PriceCatalog": "coolnet.ui.bom_opex",
-    "ProjectBomCostReport": "coolnet.ui.bom_opex",
     "ProjectSessionController": "coolnet.ui.session_controller",
     "RecoveryChoice": "coolnet.ui.session_controller",
     "SessionSelectionState": "coolnet.ui.session_controller",
     "VisualDiagnosticLevel": "coolnet.ui.unit_presenter",
     "WORKBENCH_MODULE_KEYS": "coolnet.ui.module_panels",
-    "compare_pipe_opex_capex": "coolnet.ui.bom_opex",
-    "compute_project_bom_and_cost": "coolnet.ui.bom_opex",
     "launch_main_window": "coolnet.ui.main_window",
 }
 
@@ -71,16 +59,11 @@ __all__ = [
     "DisplayQuantityKind",
     "InspectorFieldBuffer",
     "MainWindowError",
-    "OpexComparisonResult",
-    "PriceCatalog",
-    "ProjectBomCostReport",
     "ProjectSessionController",
     "RecoveryChoice",
     "SessionSelectionState",
     "VisualDiagnosticLevel",
     "WORKBENCH_MODULE_KEYS",
-    "compare_pipe_opex_capex",
-    "compute_project_bom_and_cost",
     "launch_main_window",
 ]
 

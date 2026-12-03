@@ -52,10 +52,8 @@
 - src/coolnet/project/runner.py
 - src/coolnet/project/templates.py
 - src/coolnet/ui/__init__.py
-- src/coolnet/ui/bom_opex.py
 - src/coolnet/ui/calc_coordinator.py
 - src/coolnet/ui/canvas_geometry.py
-- src/coolnet/ui/compliance_panel.py
 - src/coolnet/ui/engineering_cards.py
 - src/coolnet/ui/graph_editing.py
 - src/coolnet/ui/main_window.py
@@ -68,7 +66,7 @@
 - src/coolnet/ui/underlay_renderer.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 63 plikow
+- tests/: 64 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -645,33 +643,7 @@ def create_project_from_template_si(template_id: ProjectTemplateId | str, *, nam
 def export_project_as_template_si(project: CoolNetProjectSI, *, name: str | None=None, author: str='', description: str | None=None, project_id: str | None=None, now_utc: str | None=None) -> CoolNetProjectSI
 
 ### src/coolnet/ui/__init__.py
-int: coolnet.ui.bom_opex, coolnet.ui.calc_coordinator, coolnet.ui.main_window, coolnet.ui.module_panels, coolnet.ui.session_controller, coolnet.ui.unit_presenter
-
-### src/coolnet/ui/bom_opex.py
-int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.project.element_params, coolnet.project.models, coolnet.project.runner
-BOM_CEIL_EPS: Final[float] = 1e-12
-DIAMETER_DIFF_TOL_M: Final[float] = 1e-06
-DEFAULT_PRICE_CATALOG_REL_PATH: Final[str] = 'data/price_catalog.json'
-DEFAULT_FLUID_GWP_100: Final[dict[str, float]] = _build_default_gwp_map()
-class BomOpexError(ValueError)
-dataclass PriceCatalog: currency: str = 'PLN', pipe_price_per_m: tuple[tuple[str, float], ...] = (), material_fallback_price_per_kg: tuple[tuple[str, float], ...] = (('cu_dhp', 62.0), ('cufe2p_k65', 78.0), ('steel_carbon', 14.0), ('steel_stainless', 34.0), ('ppr', 18.0), ('pe100', 16.0)), insulation_base_price_per_m: float = 12.0, insulation_slope_pln_per_m_per_m_od: float = 380.0, fitting_default_price_pcs: float = 35.0, fitting_price_pcs: tuple[tuple[str, float], ...] = (), fluid_price_per_kg: tuple[tuple[str, float], ...] = (), default_fluid_price_per_kg: float = 85.0, electricity_price_per_kwh: float = 0.85, operating_hours_per_year: float = 4000.0, cop_penalty_per_k: float = 0.03, pump_efficiency: float = 0.65
-dataclass BomPipeRow: pipe_id: str, material_id: str, material_name: str, label: str, outer_diameter_m: float, wall_thickness_m: float, inner_diameter_m: float, max_pressure_pa: float, net_length_m: float, gross_length_m: float, net_dry_mass_kg: float, gross_dry_mass_kg: float, internal_volume_m3: float, insulation_length_m: float, fluid_charge_kg: float | None, unit_pipe_price: float, pipe_cost: float, insulation_cost: float
-dataclass BomFittingRow: fitting_id: str, category: str, name: str, model_type: LossModelType, parent_pipe_id: str, parent_pipe_label: str, net_count: int, gross_count: int, unit_price: float, total_cost: float
-dataclass BomTopologicalNodeItem: zone_id: str, node_id: str, kind: str, description_ascii_pl: str
-dataclass BomZoneFluidSummary: zone_id: str, zone_name: str, fluid_label: str, is_solved: bool, internal_volume_m3: float, fluid_charge_kg: float | None, gwp_100: float, co2e_tonnes: float | None, fluid_cost: float | None
-dataclass ProjectBomCostReport: pipe_spare_factor: float, fitting_spare_factor: float, pipe_rows: tuple[BomPipeRow, ...], fitting_rows: tuple[BomFittingRow, ...], node_items: tuple[BomTopologicalNodeItem, ...], zone_fluids: tuple[BomZoneFluidSummary, ...], total_net_length_m: float, total_gross_length_m: float, total_dry_mass_gross_kg: float, total_internal_volume_m3: float, total_fluid_charge_kg: float | None, total_co2e_tonnes: float | None, pipes_capex: float, insulation_capex: float, fittings_capex: float, fluid_capex: float | None, total_capex_known: float
-dataclass PipeEconomicOptionResult: pipe: PipeSnapshotSI, run_result: PipeSegmentRunResultSI, diagnostics: SegmentDiagnosticsResultSI, capex_pipe_and_insulation: float, power_loss_w: float, annual_energy_kwh: float, annual_opex_cost: float, is_hydraulically_ok: bool, is_oil_return_ok: bool
-dataclass OpexComparisonResult: smaller_option: PipeEconomicOptionResult, larger_option: PipeEconomicOptionResult, delta_capex: float, annual_opex_saving: float, spbt_years: float | None, recommended_pipe: PipeSnapshotSI, recommendation_reason_ascii_pl: str
-def get_fluid_gwp(fluid_name: str | None) -> float
-def default_price_catalog() -> PriceCatalog
-def pipe_unit_price_per_m(catalog: PriceCatalog, pipe: PipeSnapshotSI) -> float
-def insulation_unit_price_per_m(catalog: PriceCatalog, outer_diameter_m: float) -> float
-def save_price_catalog_json(catalog: PriceCatalog, path: Path | str=DEFAULT_PRICE_CATALOG_REL_PATH) -> Path
-def load_price_catalog_json(path: Path | str=DEFAULT_PRICE_CATALOG_REL_PATH, *, missing_ok: bool=True) -> PriceCatalog
-def export_price_catalog_csv(catalog: PriceCatalog, path: Path | str) -> Path
-def import_price_catalog_csv(path: Path | str, base_catalog: PriceCatalog | None=None) -> PriceCatalog
-def compute_project_bom_and_cost(project: CoolNetProjectSI, *, report: ProjectCalculationReportSI | None=None, catalog: PriceCatalog | None=None, zone_ids: Collection[str] | None=None, pipe_spare_factor: float=0.0, fitting_spare_factor: float=0.0, include_inactive_branches: bool=True, insulate_discharge: bool=False) -> ProjectBomCostReport
-def compare_pipe_opex_capex(*, pipe_a: PipeSnapshotSI, pipe_b: PipeSnapshotSI, zone: PipelineZone, length_m: float, mass_flow_kg_s: float, boundary: BoundaryStateInputSI, fluid_name: str | None=None, secondary_fluid: SecondaryFluidSpecSI | None=None, elevation_change_m: float=0.0, fittings: tuple[InstalledFittingSI, ...]=(), zeta_extra: float=0.0, min_load_fraction: float=1.0, cooling_capacity_w: float=20000.0, cop_base: float=3.0, pipe_spare_factor: float=0.0, max_acceptable_spbt_years: float=5.0, catalog: PriceCatalog | None=None) -> OpexComparisonResult
+int: coolnet.ui.calc_coordinator, coolnet.ui.main_window, coolnet.ui.module_panels, coolnet.ui.session_controller, coolnet.ui.unit_presenter
 
 ### src/coolnet/ui/calc_coordinator.py
 int: coolnet.core.validation, coolnet.project.models, coolnet.project.runner
@@ -740,16 +712,6 @@ def split_polyline_at_alpha(polyline: Sequence[CanvasPoint2D], alpha: float) -> 
 def hit_test_zone(camera: Camera2D, zone: ProjectZoneSI, screen_point: CanvasPoint2D, *, hit_radius_px: float=DEFAULT_HIT_RADIUS_PX, node_radius_world: float=DEFAULT_NODE_RADIUS_WORLD, grid_step: float | None=DEFAULT_GRID_STEP) -> HitTestResult
 def compute_grid_render_plan(camera: Camera2D, viewport_width_px: float, viewport_height_px: float, *, base_grid_step: float=DEFAULT_GRID_STEP, min_pixel_spacing: float=MIN_GRID_PIXEL_SPACING) -> GridRenderPlan
 
-### src/coolnet/ui/compliance_panel.py
-int: coolnet.core.compliance, coolnet.project.element_params, coolnet.project.models, coolnet.ui.module_panels, coolnet.ui.session_controller
-class CompliancePanelError(ValueError)
-class ComplianceModulePanel(ttk.Frame)
-  def __init__(self, master: tk.Misc | None, session: ProjectSessionController, *, on_project_mutated: Callable[[], None] | None=None) -> None
-  @property def last_report(self) -> SystemComplianceReport | None
-  def on_session_updated(self) -> SystemComplianceReport | None
-  def refresh_compliance(self) -> SystemComplianceReport | None
-  def apply_room_params_to_active_zone(self) -> bool
-
 ### src/coolnet/ui/engineering_cards.py
 int: coolnet.project.element_params, coolnet.project.models, coolnet.ui.unit_presenter
 class EngineeringCardsError(ValueError)
@@ -785,7 +747,7 @@ def sync_edge_elbows_to_bends(zone: ProjectZoneSI, edge_id: str, elbow_snapshot:
 def auto_layout_zone_tree(zone: ProjectZoneSI, *, layer_spacing: float=DEFAULT_LAYOUT_LAYER_SPACING, branch_spacing: float=DEFAULT_LAYOUT_BRANCH_SPACING, grid_step: float=DEFAULT_GRID_STEP, origin: CanvasPoint2D=_DEFAULT_LAYOUT_ORIGIN, only_missing_positions: bool=False) -> ProjectZoneSI
 
 ### src/coolnet/ui/main_window.py
-int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_sizing, coolnet.core.validation, coolnet.project.models, coolnet.project.runner, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.compliance_panel, coolnet.ui.graph_editing, coolnet.ui.module_panels, coolnet.ui.quick_pipe_calc, coolnet.ui.schematic_canvas_v2, coolnet.ui.schematic_panels_v2, coolnet.ui.session_controller, coolnet.ui.underlay_geometry, coolnet.ui.underlay_renderer, coolnet.ui.unit_presenter
+int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_sizing, coolnet.core.validation, coolnet.project.models, coolnet.project.runner, coolnet.project.templates, coolnet.ui.calc_coordinator, coolnet.ui.graph_editing, coolnet.ui.module_panels, coolnet.ui.quick_pipe_calc, coolnet.ui.schematic_canvas_v2, coolnet.ui.schematic_panels_v2, coolnet.ui.session_controller, coolnet.ui.underlay_geometry, coolnet.ui.underlay_renderer, coolnet.ui.unit_presenter
 DEFAULT_WINDOW_TITLE: Final[str] = 'CoolNet-Py'
 DEFAULT_WINDOW_GEOMETRY: Final[str] = '1280x800'
 SNAPSHOT_POLL_INTERVAL_MS: Final[int] = 50
@@ -805,15 +767,10 @@ class CoolNetMainWindow(ttk.Frame)
   @property def canvas_widget(self) -> SchematicCanvasV2
   @property def active_module_key(self) -> str
   @property def units_summary_text(self) -> str
-  @property def start_panel(self) -> StartModulePanel
   @property def inspector_panel(self) -> SchematicInspectorPanel
   @property def bottom_tables_panel(self) -> SchematicBottomTablesPanel
   @property def quick_pipe_panel(self) -> QuickPipeModulePanel
   @property def fluid_panel(self) -> FluidModulePanel
-  @property def fittings_panel(self) -> FittingsModulePanel
-  @property def bom_panel(self) -> BomCostModulePanel
-  @property def opex_panel(self) -> OpexModulePanel
-  @property def compliance_panel(self) -> ComplianceModulePanel
   @property def bottom_notebook(self) -> ttk.Notebook
   @property def nodes_tree(self) -> ttk.Treeview
   @property def edges_tree(self) -> ttk.Treeview
@@ -850,16 +807,9 @@ class CoolNetMainWindow(ttk.Frame)
 def launch_main_window(*, project_path: Path | str | None=None, template_id: ProjectTemplateId | str | None=None) -> None
 
 ### src/coolnet/ui/module_panels.py
-int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_solver, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.thermo, coolnet.core.units, coolnet.project.models, coolnet.project.templates, coolnet.ui.bom_opex, coolnet.ui.quick_pipe_calc, coolnet.ui.session_controller, coolnet.ui.workbench_helpers
-WORKBENCH_MODULE_KEYS: Final[tuple[str, ...]] = ('start', 'network', 'quick_pipe', 'fluid', 'fittings', 'bom', 'opex', 'compliance')
+int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_solver, coolnet.core.refrigeration_diag, coolnet.core.thermo, coolnet.core.units, coolnet.project.models, coolnet.ui.quick_pipe_calc, coolnet.ui.session_controller, coolnet.ui.workbench_helpers
+WORKBENCH_MODULE_KEYS: Final[tuple[str, ...]] = ('network', 'quick_pipe', 'fluid')
 class ModulePanelError(ValueError)
-class StartModulePanel(ttk.Frame)
-  def __init__(self, master: tk.Misc | None=None, *, on_navigate_module: Callable[[str], None] | None=None, on_open_template: Callable[[ProjectTemplateId], None] | None=None, on_open_recent: Callable[[Path], None] | None=None, recent_files: Sequence[Path | str]=()) -> None
-  @property def recent_files(self) -> tuple[Path, ...]
-  def set_recent_files(self, paths: Sequence[Path | str]) -> None
-  def trigger_module(self, key: str) -> None
-  def trigger_template(self, template_id: ProjectTemplateId) -> None
-  def trigger_recent(self, path: Path | str) -> None
 class QuickPipeModulePanel(ttk.Frame)
   def __init__(self, master: tk.Misc | None, session: ProjectSessionController, catalog_repo: CatalogRepository, *, on_project_mutated: Callable[[], None] | None=None) -> None
   @property def last_output(self) -> GuiCalculationOutput | None
@@ -872,29 +822,6 @@ class FluidModulePanel(ttk.Frame)
   def refresh_saturation_table(self) -> tuple[SaturationRowSI, ...]
   def calculate_state_point(self) -> FluidStateCalcResultSI | None
   def apply_to_active_zone(self) -> bool
-class FittingsModulePanel(ttk.Frame)
-  def __init__(self, master: tk.Misc | None, session: ProjectSessionController, catalog_repo: CatalogRepository, *, on_project_mutated: Callable[[], None] | None=None) -> None
-  @property def basket_zeta_sum(self) -> float
-  def convert_current_input(self) -> ValveLossConversionSI | None
-  def add_converted_to_basket(self, label: str='Element') -> float
-  def clear_basket(self) -> None
-  def apply_sum_to_selected_edge(self, edge_id: str | None=None) -> bool
-class BomCostModulePanel(ttk.Frame)
-  def __init__(self, master: tk.Misc | None, session: ProjectSessionController, *, price_catalog: PriceCatalog | None=None) -> None
-  @property def last_report(self) -> ProjectBomCostReport | None
-  @property def price_catalog(self) -> PriceCatalog
-  @property def live_sync(self) -> bool
-  def set_live_sync(self, enabled: bool) -> None
-  def refresh_bom(self) -> ProjectBomCostReport
-  def on_session_updated(self) -> ProjectBomCostReport | None
-  def load_catalog_from_path(self, path: Path | str) -> PriceCatalog
-  def save_catalog_to_path(self, path: Path | str) -> Path
-class OpexModulePanel(ttk.Frame)
-  def __init__(self, master: tk.Misc | None, session: ProjectSessionController, catalog_repo: CatalogRepository, *, price_catalog: PriceCatalog | None=None, on_project_mutated: Callable[[], None] | None=None) -> None
-  @property def last_comparison(self) -> OpexComparisonResult | None
-  def load_from_selected_edge(self, edge_id: str | None=None) -> bool
-  def run_comparison(self) -> OpexComparisonResult | None
-  def apply_winner_to_selected_edge(self, edge_id: str | None=None) -> bool
 def to_ascii_pl(text: str) -> str
 
 ### src/coolnet/ui/quick_pipe_calc.py

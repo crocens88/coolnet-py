@@ -32,19 +32,14 @@ from coolnet.ui.calc_coordinator import (
     CoordinatorState,
     DiagnosticCenterEntry,
 )
-from coolnet.ui.compliance_panel import ComplianceModulePanel
 from coolnet.ui.graph_editing import (
     auto_layout_zone_tree,
     sync_edge_elbows_to_bends,
 )
 from coolnet.ui.module_panels import (
     WORKBENCH_MODULE_KEYS,
-    BomCostModulePanel,
-    FittingsModulePanel,
     FluidModulePanel,
-    OpexModulePanel,
     QuickPipeModulePanel,
-    StartModulePanel,
     to_ascii_pl,
 )
 from coolnet.ui.quick_pipe_calc import GuiCalculationOutput
@@ -112,14 +107,9 @@ UNDERLAY_OPACITY_CHOICES: Final[tuple[str, ...]] = (
 )
 
 _MODULE_LABELS: Final[dict[str, str]] = {
-    "start": "Start",
     "network": "Siec",
     "quick_pipe": "Szybki odcinek",
     "fluid": "Czynnik",
-    "fittings": "Armatura",
-    "bom": "BOM/Wycena",
-    "opex": "OPEX",
-    "compliance": "Zgodnosc",
 }
 
 
@@ -243,9 +233,6 @@ class CoolNetMainWindow(ttk.Frame):
     def units_summary_text(self) -> str:
         return self._units_summary_val
 
-    @property
-    def start_panel(self) -> StartModulePanel:
-        return self._start_panel
 
     @property
     def inspector_panel(self) -> SchematicInspectorPanel:
@@ -263,21 +250,6 @@ class CoolNetMainWindow(ttk.Frame):
     def fluid_panel(self) -> FluidModulePanel:
         return self._fluid_panel
 
-    @property
-    def fittings_panel(self) -> FittingsModulePanel:
-        return self._fittings_panel
-
-    @property
-    def bom_panel(self) -> BomCostModulePanel:
-        return self._bom_panel
-
-    @property
-    def opex_panel(self) -> OpexModulePanel:
-        return self._opex_panel
-
-    @property
-    def compliance_panel(self) -> ComplianceModulePanel:
-        return self._compliance_panel
 
     @property
     def bottom_notebook(self) -> ttk.Notebook:
@@ -475,13 +447,6 @@ class CoolNetMainWindow(ttk.Frame):
         self._module_host = ttk.Frame(body)
         self._module_host.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        self._start_panel = StartModulePanel(
-            self._module_host,
-            on_navigate_module=self.switch_module,
-            on_open_template=self._on_start_open_template,
-            on_open_recent=self._on_start_open_recent,
-            recent_files=self._recent_files,
-        )
         self._network_frame = ttk.Frame(self._module_host)
         self._build_network_module(self._network_frame)
 
@@ -496,37 +461,11 @@ class CoolNetMainWindow(ttk.Frame):
             self._session,
             on_project_mutated=self._on_project_mutated,
         )
-        self._fittings_panel = FittingsModulePanel(
-            self._module_host,
-            self._session,
-            self._catalog_repo,
-            on_project_mutated=self._on_project_mutated,
-        )
-        self._bom_panel = BomCostModulePanel(
-            self._module_host,
-            self._session,
-        )
-        self._opex_panel = OpexModulePanel(
-            self._module_host,
-            self._session,
-            self._catalog_repo,
-            on_project_mutated=self._on_project_mutated,
-        )
-        self._compliance_panel = ComplianceModulePanel(
-            self._module_host,
-            self._session,
-            on_project_mutated=self._on_project_mutated,
-        )
 
         self._module_frames = {
-            "start": self._start_panel,
             "network": self._network_frame,
             "quick_pipe": self._quick_pipe_panel,
             "fluid": self._fluid_panel,
-            "fittings": self._fittings_panel,
-            "bom": self._bom_panel,
-            "opex": self._opex_panel,
-            "compliance": self._compliance_panel,
         }
 
     def _build_network_module(self, parent: ttk.Frame) -> None:
@@ -672,7 +611,6 @@ class CoolNetMainWindow(ttk.Frame):
             on_selection_changed=self._on_canvas_selection_changed,
             on_project_mutated=self._on_project_mutated,
             on_open_in_quick_pipe=self._on_open_edge_in_quick_pipe,
-            on_open_in_fittings=self._on_open_edge_in_fittings,
             on_status_message=self._set_status,
             on_calibration_points_selected=self._on_canvas_calibration_points_selected,
             on_ruler_updated=self._on_canvas_ruler_updated,
@@ -746,11 +684,7 @@ class CoolNetMainWindow(ttk.Frame):
                 btn.state(["disabled"] if key == module_key else ["!disabled"])
             except tk.TclError:
                 pass
-        if module_key == "bom":
-            self._bom_panel.on_session_updated()
-        elif module_key == "compliance":
-            self._compliance_panel.on_session_updated()
-        elif module_key == "network":
+        if module_key == "network":
             self._canvas_widget.redraw()
             self._inspector_panel.refresh()
             self._bottom_tables_panel.refresh()
@@ -908,7 +842,6 @@ class CoolNetMainWindow(ttk.Frame):
         self._bottom_tables_panel.refresh()
         if include_inspector:
             self._inspector_panel.refresh()
-        self._compliance_panel.on_session_updated()
         self._refresh_status_from_snapshot(snap)
         frame = self._canvas_widget.last_underlay_frame
         if (
@@ -1445,7 +1378,6 @@ class CoolNetMainWindow(ttk.Frame):
         self._recent_files = [p for p in self._recent_files if p != resolved]
         self._recent_files.insert(0, resolved)
         self._recent_files = self._recent_files[:8]
-        self._start_panel.set_recent_files(self._recent_files)
 
     def load_template(
         self,
@@ -1460,7 +1392,6 @@ class CoolNetMainWindow(ttk.Frame):
             self._canvas_widget.fit_to_zone()
             self._fitted_zone_ids.add(self._session.active_zone_id)
         self.refresh_all_views()
-        self._bom_panel.on_session_updated()
         return loaded
 
     def open_project_path(
@@ -1499,7 +1430,6 @@ class CoolNetMainWindow(ttk.Frame):
             self._canvas_widget.fit_to_zone()
             self._fitted_zone_ids.add(self._session.active_zone_id)
         self.refresh_all_views()
-        self._bom_panel.on_session_updated()
         return loaded
 
     def save_project_to_path(self, path: Path | str | None = None) -> Path:
@@ -1579,16 +1509,6 @@ class CoolNetMainWindow(ttk.Frame):
     def run_quick_calculator(self) -> GuiCalculationOutput:
         return self._quick_pipe_panel.run_calculation()
 
-    def _on_start_open_template(self, template_id: ProjectTemplateId) -> None:
-        self.load_template(template_id)
-        self.switch_module("network")
-
-    def _on_start_open_recent(self, path: Path) -> None:
-        try:
-            self.open_project_path(path)
-            self.switch_module("network")
-        except (OSError, ValueError) as exc:
-            self._set_status(f"Blad otwierania pliku: {exc}")
 
     def _on_open_dialog(self) -> None:
         chosen = filedialog.askopenfilename(
@@ -1680,7 +1600,6 @@ class CoolNetMainWindow(ttk.Frame):
 
     def _on_project_mutated(self) -> None:
         self.refresh_all_views()
-        self._bom_panel.on_session_updated()
 
     def _on_canvas_selection_changed(
         self,
@@ -1716,9 +1635,7 @@ class CoolNetMainWindow(ttk.Frame):
         self._quick_pipe_panel.load_from_selected_edge(edge_id)
         self.switch_module("quick_pipe")
 
-    def _on_open_edge_in_fittings(self, edge_id: str) -> None:
-        self._session.set_selection(edge_ids=(edge_id,))
-        self.switch_module("fittings")
+
 
 
 def launch_main_window(
