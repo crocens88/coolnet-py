@@ -8,13 +8,11 @@ from enum import StrEnum
 from tkinter import ttk
 from typing import Any
 
-from coolnet.core.thermal_insulation import InsulationMaterialPresetSI, get_insulation_presets_si
 from coolnet.project.element_params import (
     CompressorDischargeMode,
     CompressorParamsSI,
     CondenserParamsSI,
     EdgeEngineeringParamsSI,
-    EdgeHeatGainMode,
     ElementParamsError,
     EvaporatorCapacityMode,
     EvaporatorParamsSI,
@@ -43,6 +41,7 @@ from coolnet.ui.unit_presenter import (
     parse_localized_float,
     refresh_inspector_field_units,
     resolve_inspector_field_si,
+    unit_for_kind,
 )
 
 _FONT_LABEL = ("Segoe UI", 9)
@@ -98,11 +97,6 @@ _VALVE_LOSS_LABELS: tuple[tuple[ValveNodeLossMode, str], ...] = (
 _RISER_MODE_LABELS: tuple[tuple[RiserConfigurationMode, str], ...] = (
     (RiserConfigurationMode.SINGLE, "Pion pojedynczy [single]"),
     (RiserConfigurationMode.DOUBLE_RISER, "Podwojny pion ssawny [double_riser]"),
-)
-
-_HEAT_GAIN_LABELS: tuple[tuple[EdgeHeatGainMode, str], ...] = (
-    (EdgeHeatGainMode.MANUAL_WATTS, "Reczny zysk ciepla [manual_watts]"),
-    (EdgeHeatGainMode.INSULATION_CALC, "Obliczenia z izolacji [insulation_calc]"),
 )
 
 
@@ -174,12 +168,6 @@ class EngineeringCardsSection(ttk.Frame):
         self._bool_values: dict[str, bool] = {}
         self._bool_edited: set[str] = set()
 
-        self._preset_id_to_label: dict[str, str] = {}
-        self._preset_lookup: dict[str, str] = {}
-        self._preset_by_id: dict[str, InsulationMaterialPresetSI] = {}
-        self._preset_id_current: str = "elastomeric_foam"
-        self._preset_edited: bool = False
-
         self._string_vars: dict[str, tk.StringVar] = {}
         self._bool_vars: dict[str, tk.BooleanVar] = {}
         self._unit_labels: dict[str, ttk.Label] = {}
@@ -231,10 +219,6 @@ class EngineeringCardsSection(ttk.Frame):
             self._enum_edited.clear()
             self._bool_values.clear()
             self._bool_edited.clear()
-            self._preset_id_to_label.clear()
-            self._preset_lookup.clear()
-            self._preset_by_id.clear()
-            self._preset_edited = False
             self._string_vars.clear()
             self._bool_vars.clear()
             self._unit_labels.clear()
@@ -272,13 +256,12 @@ class EngineeringCardsSection(ttk.Frame):
         if optional:
             self._optional_fields.add(field_name)
         if value_si is None:
-            seed = create_inspector_field(field_name, 0.0, kind, self._prefs)
             buf = InspectorFieldBuffer(
                 field_name=field_name,
                 kind=kind,
                 original_si=0.0,
                 display_text="",
-                unit_symbol=seed.unit_symbol,
+                unit_symbol=unit_for_kind(kind, self._prefs),
                 is_edited=False,
             )
             self._null_fields.add(field_name)
@@ -402,64 +385,6 @@ class EngineeringCardsSection(ttk.Frame):
         self._field_widgets[field_name] = chk
         return row + 1
 
-    def _populate_preset_choices(self, current_preset_id: str) -> tuple[list[str], str]:
-        presets = get_insulation_presets_si()
-        self._preset_id_to_label.clear()
-        self._preset_lookup.clear()
-        self._preset_by_id.clear()
-        combo_labels: list[str] = []
-        for preset in presets:
-            disp = f"{preset.name_ascii_pl} [{preset.preset_id}]"
-            combo_labels.append(disp)
-            self._preset_id_to_label[preset.preset_id] = disp
-            self._preset_lookup[disp] = preset.preset_id
-            self._preset_lookup[disp.lower()] = preset.preset_id
-            self._preset_lookup[preset.preset_id] = preset.preset_id
-            self._preset_lookup[preset.preset_id.lower()] = preset.preset_id
-            self._preset_lookup[preset.name_ascii_pl] = preset.preset_id
-            self._preset_lookup[preset.name_ascii_pl.lower()] = preset.preset_id
-            self._preset_by_id[preset.preset_id] = preset
-        cid = current_preset_id.strip() if current_preset_id.strip() else "elastomeric_foam"
-        if cid not in self._preset_id_to_label:
-            custom_disp = f"Wlasny / Domyslny [{cid}]"
-            combo_labels.insert(0, custom_disp)
-            self._preset_id_to_label[cid] = custom_disp
-            self._preset_lookup[custom_disp] = cid
-            self._preset_lookup[custom_disp.lower()] = cid
-            self._preset_lookup[cid] = cid
-            self._preset_lookup[cid.lower()] = cid
-        return combo_labels, self._preset_id_to_label[cid]
-
-    def _add_preset_row(self, row: int, current_preset_id: str) -> int:
-        combo_labels, current_disp = self._populate_preset_choices(current_preset_id)
-        self._preset_id_current = self._preset_lookup[current_disp]
-        self._preset_edited = False
-
-        lbl = ttk.Label(self, text="Material izolacji:", font=_FONT_LABEL)
-        lbl.grid(row=row, column=0, sticky="w", padx=(0, 8), pady=2)
-
-        self._updating_vars = True
-        try:
-            var = tk.StringVar(master=self, value=current_disp)
-        finally:
-            self._updating_vars = False
-        var.trace_add(
-            "write",
-            lambda *_a: self._on_string_var_written("insulation_preset_id"),
-        )
-        self._string_vars["insulation_preset_id"] = var
-
-        combo = ttk.Combobox(
-            self,
-            textvariable=var,
-            values=combo_labels,
-            state="readonly",
-            font=_FONT_LABEL,
-        )
-        combo.grid(row=row, column=1, columnspan=2, sticky="ew", pady=2)
-        self._field_widgets["insulation_preset_id"] = combo
-        return row + 1
-
     def _on_string_var_written(self, field_name: str) -> None:
         if self._updating_vars:
             return
@@ -580,47 +505,6 @@ class EngineeringCardsSection(ttk.Frame):
                     self._updating_vars = False
             return
 
-        if field_name == "insulation_preset_id" and "insulation_preset_id" in self._string_vars:
-            raw_key = value.strip()
-            if not raw_key:
-                raise EngineeringCardsError("Identyfikator materialu izolacji nie moze byc pusty.")
-            resolved_id = self._preset_lookup.get(
-                raw_key,
-                self._preset_lookup.get(raw_key.lower(), raw_key),
-            )
-            if resolved_id not in self._preset_id_to_label:
-                combo_labels, disp = self._populate_preset_choices(resolved_id)
-                combo = self._field_widgets.get("insulation_preset_id")
-                if isinstance(combo, ttk.Combobox):
-                    combo.configure(values=combo_labels)
-            else:
-                disp = self._preset_id_to_label[resolved_id]
-            prev_id = self._preset_id_current
-            self._preset_id_current = resolved_id
-            self._preset_edited = True
-            if sync_var:
-                self._updating_vars = True
-                try:
-                    self._string_vars["insulation_preset_id"].set(disp)
-                finally:
-                    self._updating_vars = False
-            if (
-                resolved_id != prev_id
-                and resolved_id in self._preset_by_id
-                and "insulation_conductivity_w_m_k" not in self._scalar_edited
-                and "insulation_conductivity_w_m_k" in self._scalar_texts
-            ):
-                lam = self._preset_by_id[resolved_id].thermal_conductivity_w_m_k
-                lam_txt = format_number_for_input(lam)
-                self._scalar_originals["insulation_conductivity_w_m_k"] = lam
-                self._scalar_texts["insulation_conductivity_w_m_k"] = lam_txt
-                self._updating_vars = True
-                try:
-                    self._string_vars["insulation_conductivity_w_m_k"].set(lam_txt)
-                finally:
-                    self._updating_vars = False
-            return
-
         raise EngineeringCardsError(
             f"Nieznane lub nieaktywne pole karty engineering: {field_name!r}."
         )
@@ -635,13 +519,12 @@ class EngineeringCardsSection(ttk.Frame):
         kind: DisplayQuantityKind,
     ) -> None:
         if value_si is None:
-            seed = create_inspector_field(field_name, 0.0, kind, self._prefs)
             buf = InspectorFieldBuffer(
                 field_name=field_name,
                 kind=kind,
                 original_si=0.0,
                 display_text="",
-                unit_symbol=seed.unit_symbol,
+                unit_symbol=unit_for_kind(kind, self._prefs),
                 is_edited=False,
             )
             self._null_fields.add(field_name)
@@ -700,21 +583,6 @@ class EngineeringCardsSection(ttk.Frame):
         finally:
             self._updating_vars = False
 
-    def _update_preset_in_place(self, current_preset_id: str) -> None:
-        combo_labels, disp = self._populate_preset_choices(current_preset_id)
-        self._preset_id_current = self._preset_lookup[disp]
-        self._preset_edited = False
-        combo = self._field_widgets.get("insulation_preset_id")
-        if isinstance(combo, ttk.Combobox) and list(combo["values"]) != combo_labels:
-            combo.configure(values=combo_labels)
-        self._updating_vars = True
-        try:
-            var = self._string_vars.get("insulation_preset_id")
-            if var is not None and var.get() != disp:
-                var.set(disp)
-        finally:
-            self._updating_vars = False
-
     def bind_zone(
         self,
         params: ZoneEngineeringParamsSI | None,
@@ -724,16 +592,12 @@ class EngineeringCardsSection(ttk.Frame):
         eff = params if params is not None else ZoneEngineeringParamsSI()
         target_key = ("zone", "")
         if self._layout_key == target_key:
-            self._update_quantity_in_place(
-                "ambient_temp_k", eff.ambient_temp_k, DisplayQuantityKind.TEMPERATURE
-            )
-            self._update_scalar_in_place("ambient_rh", eff.ambient_rh)
-            self._update_quantity_in_place(
-                "ambient_air_velocity_m_s",
-                eff.ambient_air_velocity_m_s,
-                DisplayQuantityKind.VELOCITY,
-            )
             self._update_scalar_in_place("simultaneity_factor", eff.simultaneity_factor)
+            self._update_quantity_in_place(
+                "liquid_supply_p_high_pa",
+                eff.liquid_supply_p_high_pa,
+                DisplayQuantityKind.PRESSURE_STATE,
+            )
             self._update_quantity_in_place(
                 "liquid_supply_t_cond_sat_k",
                 eff.liquid_supply_t_cond_sat_k,
@@ -744,28 +608,16 @@ class EngineeringCardsSection(ttk.Frame):
                 eff.liquid_supply_subcooling_k,
                 DisplayQuantityKind.TEMP_DELTA,
             )
+            self._update_quantity_in_place(
+                "liquid_supply_t_k",
+                eff.liquid_supply_t_k,
+                DisplayQuantityKind.TEMPERATURE,
+            )
             return
 
         self._clear_widgets()
         self._layout_key = target_key
         row = self._add_section_header(0, "Parametry technologiczne strefy")
-        row = self._add_quantity_row(
-            row,
-            "ambient_temp_k",
-            "Temp. otoczenia:",
-            eff.ambient_temp_k,
-            DisplayQuantityKind.TEMPERATURE,
-        )
-        row = self._add_scalar_float_row(
-            row, "ambient_rh", "Wilgotnosc wzgl. RH:", eff.ambient_rh, "-"
-        )
-        row = self._add_quantity_row(
-            row,
-            "ambient_air_velocity_m_s",
-            "Predkosc powietrza:",
-            eff.ambient_air_velocity_m_s,
-            DisplayQuantityKind.VELOCITY,
-        )
         row = self._add_scalar_float_row(
             row,
             "simultaneity_factor",
@@ -775,18 +627,34 @@ class EngineeringCardsSection(ttk.Frame):
         )
         row = self._add_quantity_row(
             row,
+            "liquid_supply_p_high_pa",
+            "Cisnienie skraplania zasil.:",
+            eff.liquid_supply_p_high_pa,
+            DisplayQuantityKind.PRESSURE_STATE,
+            optional=True,
+        )
+        row = self._add_quantity_row(
+            row,
             "liquid_supply_t_cond_sat_k",
             "Temp. skraplania zasil.:",
             eff.liquid_supply_t_cond_sat_k,
             DisplayQuantityKind.TEMPERATURE,
             optional=True,
         )
-        self._add_quantity_row(
+        row = self._add_quantity_row(
             row,
             "liquid_supply_subcooling_k",
             "Dochlodzenie cieczy:",
             eff.liquid_supply_subcooling_k,
             DisplayQuantityKind.TEMP_DELTA,
+            optional=True,
+        )
+        self._add_quantity_row(
+            row,
+            "liquid_supply_t_k",
+            "Temp. cieczy zasil.:",
+            eff.liquid_supply_t_k,
+            DisplayQuantityKind.TEMPERATURE,
             optional=True,
         )
 
@@ -1045,52 +913,19 @@ class EngineeringCardsSection(ttk.Frame):
         if self._layout_key == target_key:
             self._update_bool_in_place("lock_diameter", eff.lock_diameter)
             self._update_enum_in_place("riser_mode", eff.riser_mode)
-            self._update_enum_in_place("heat_gain_mode", eff.heat_gain_mode)
-            self._update_preset_in_place(eff.insulation_preset_id)
-            self._update_quantity_in_place(
-                "insulation_thickness_m",
-                eff.insulation_thickness_m,
-                DisplayQuantityKind.DIAMETER,
-            )
-            self._update_scalar_in_place(
-                "insulation_conductivity_w_m_k", eff.insulation_conductivity_w_m_k
-            )
             return
 
         self._clear_widgets()
         self._layout_key = target_key
-        row = self._add_section_header(0, "Opcje technologiczne i izolacja")
+        row = self._add_section_header(0, "Opcje technologiczne odcinka")
         row = self._add_bool_row(row, "lock_diameter", "Klodka srednicy:", eff.lock_diameter)
-        row = self._add_enum_row(
+        self._add_enum_row(
             row,
             "riser_mode",
             "Uklad pionu:",
             RiserConfigurationMode,
             _RISER_MODE_LABELS,
             eff.riser_mode,
-        )
-        row = self._add_enum_row(
-            row,
-            "heat_gain_mode",
-            "Tryb wymiany ciepla:",
-            EdgeHeatGainMode,
-            _HEAT_GAIN_LABELS,
-            eff.heat_gain_mode,
-        )
-        row = self._add_preset_row(row, eff.insulation_preset_id)
-        row = self._add_quantity_row(
-            row,
-            "insulation_thickness_m",
-            "Grubosc izolacji:",
-            eff.insulation_thickness_m,
-            DisplayQuantityKind.DIAMETER,
-        )
-        self._add_scalar_float_row(
-            row,
-            "insulation_conductivity_w_m_k",
-            "Przewodnosc lambda:",
-            eff.insulation_conductivity_w_m_k,
-            "W/(m*K)",
         )
 
     def on_preferences_changed(
@@ -1103,13 +938,12 @@ class EngineeringCardsSection(ttk.Frame):
         try:
             for fname, buf in list(self._buffers.items()):
                 if fname in self._null_fields:
-                    seed = create_inspector_field(fname, 0.0, buf.kind, new_prefs)
                     refreshed = InspectorFieldBuffer(
                         field_name=buf.field_name,
                         kind=buf.kind,
                         original_si=buf.original_si,
                         display_text=buf.display_text,
-                        unit_symbol=seed.unit_symbol,
+                        unit_symbol=unit_for_kind(buf.kind, new_prefs),
                         is_edited=buf.is_edited,
                     )
                 else:
@@ -1175,25 +1009,18 @@ class EngineeringCardsSection(ttk.Frame):
     ) -> ZoneEngineeringParamsSI:
         if self._layout_key[0] != "zone":
             raise EngineeringCardsError("Sekcja nie jest powiazana z trybem strefy ('zone').")
-        seed = base if base is not None else ZoneEngineeringParamsSI()
-        amb_t = self._resolve_quantity_si("ambient_temp_k", prefs)
-        amb_rh = self._resolve_scalar_float("ambient_rh")
-        if not (0.0 < amb_rh <= 1.0):
-            raise EngineeringCardsError(
-                f"Wilgotnosc wzgledna ambient_rh musi nalezec do (0, 1], podano {amb_rh}."
-            )
-        amb_v = self._resolve_quantity_si("ambient_air_velocity_m_s", prefs)
+        del base
         sim = self._resolve_scalar_float("simultaneity_factor")
+        p_high = self._resolve_optional_quantity_si("liquid_supply_p_high_pa", prefs)
         t_cond = self._resolve_optional_quantity_si("liquid_supply_t_cond_sat_k", prefs)
         sc_k = self._resolve_optional_quantity_si("liquid_supply_subcooling_k", prefs)
-        candidate = replace(
-            seed,
-            ambient_temp_k=amb_t,
-            ambient_rh=amb_rh,
-            ambient_air_velocity_m_s=amb_v,
+        t_liq = self._resolve_optional_quantity_si("liquid_supply_t_k", prefs)
+        candidate = ZoneEngineeringParamsSI(
             simultaneity_factor=sim,
+            liquid_supply_p_high_pa=p_high,
             liquid_supply_t_cond_sat_k=t_cond,
             liquid_supply_subcooling_k=sc_k,
+            liquid_supply_t_k=t_liq,
         )
         try:
             return validate_zone_engineering_params_si(candidate)
@@ -1335,22 +1162,14 @@ class EngineeringCardsSection(ttk.Frame):
     ) -> EdgeEngineeringParamsSI:
         if self._layout_key[0] != "edge":
             raise EngineeringCardsError("Sekcja nie jest powiazana z trybem odcinka ('edge').")
+        del prefs
         seed = base if base is not None else EdgeEngineeringParamsSI()
         r_mode = self._enum_values["riser_mode"]
-        h_mode = self._enum_values["heat_gain_mode"]
         assert isinstance(r_mode, RiserConfigurationMode)
-        assert isinstance(h_mode, EdgeHeatGainMode)
-        preset_id = self._preset_id_current if self._preset_edited else seed.insulation_preset_id
-        candidate = replace(
-            seed,
+        candidate = EdgeEngineeringParamsSI(
             lock_diameter=self._bool_values["lock_diameter"],
             riser_mode=r_mode,
-            heat_gain_mode=h_mode,
-            insulation_preset_id=preset_id,
-            insulation_thickness_m=self._resolve_quantity_si("insulation_thickness_m", prefs),
-            insulation_conductivity_w_m_k=self._resolve_scalar_float(
-                "insulation_conductivity_w_m_k"
-            ),
+            auxiliary_riser_pipe=seed.auxiliary_riser_pipe,
         )
         try:
             return validate_edge_engineering_params_si(candidate)

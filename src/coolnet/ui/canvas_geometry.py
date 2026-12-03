@@ -17,6 +17,8 @@ WORLD_COORD_LIMIT: Final[float] = 1e5
 DEFAULT_SCALE_MIN: Final[float] = 0.10
 DEFAULT_SCALE_MAX: Final[float] = 5.00
 DEFAULT_GRID_STEP: Final[float] = 20.0
+MIN_GRID_PIXEL_SPACING: Final[float] = 10.0
+ZOOM_STEP_FACTOR: Final[float] = 1.15
 DEFAULT_HIT_RADIUS_PX: Final[float] = 8.0
 DEFAULT_NODE_RADIUS_WORLD: Final[float] = 12.0
 DEFAULT_FIT_MARGIN_PX: Final[float] = 40.0
@@ -731,3 +733,88 @@ def hit_test_zone(
         )
 
     return HitTestResult(kind=HitTargetKind.NONE)
+
+
+@dataclass(frozen=True, slots=True)
+class GridRenderPlan:
+    effective_step_world: float
+    pixel_spacing: float
+    vertical_world_xs: tuple[float, ...]
+    horizontal_world_ys: tuple[float, ...]
+
+
+def _validate_finite_grid_float(value: float, name: str) -> float:
+    if isinstance(value, bool) or not math.isfinite(value):
+        raise CanvasGeometryError(f"{name} must be a finite number, got {value!r}")
+    return float(value)
+
+
+def _validate_positive_grid_float(value: float, name: str) -> float:
+    val = _validate_finite_grid_float(value, name)
+    if val <= 0.0:
+        raise CanvasGeometryError(f"{name} must be a positive finite number, got {value!r}")
+    return val
+
+
+def compute_grid_render_plan(
+    camera: Camera2D,
+    viewport_width_px: float,
+    viewport_height_px: float,
+    *,
+    base_grid_step: float = DEFAULT_GRID_STEP,
+    min_pixel_spacing: float = MIN_GRID_PIXEL_SPACING,
+) -> GridRenderPlan:
+    width_px = _validate_finite_grid_float(viewport_width_px, "viewport_width_px")
+    height_px = _validate_finite_grid_float(viewport_height_px, "viewport_height_px")
+    step_base = _validate_positive_grid_float(base_grid_step, "base_grid_step")
+    min_px = _validate_positive_grid_float(min_pixel_spacing, "min_pixel_spacing")
+    scale = _validate_positive_grid_float(camera.scale, "camera.scale")
+    _validate_finite_grid_float(camera.offset_x_px, "camera.offset_x_px")
+    _validate_finite_grid_float(camera.offset_y_px, "camera.offset_y_px")
+
+    if width_px <= 0.0 or height_px <= 0.0:
+        return GridRenderPlan(
+            effective_step_world=step_base,
+            pixel_spacing=step_base * scale,
+            vertical_world_xs=(),
+            horizontal_world_ys=(),
+        )
+
+    decade = 1
+    chosen_step = step_base
+    while True:
+        found = False
+        for mult in (1, 2, 5):
+            candidate = step_base * float(decade * mult)
+            if candidate * scale >= min_px:
+                chosen_step = candidate
+                found = True
+                break
+        if found:
+            break
+        decade *= 10
+
+    pixel_spacing = chosen_step * scale
+    visible_world = screen_rect_to_world(
+        camera,
+        CanvasRect2D(0.0, 0.0, width_px, height_px),
+    )
+
+    i_min = math.ceil((visible_world.x_min / chosen_step) - 1e-12)
+    i_max = math.floor((visible_world.x_max / chosen_step) + 1e-12)
+    vertical_xs = tuple(
+        0.0 if idx == 0 else float(idx) * chosen_step for idx in range(i_min, i_max + 1)
+    )
+
+    j_min = math.ceil((visible_world.y_min / chosen_step) - 1e-12)
+    j_max = math.floor((visible_world.y_max / chosen_step) + 1e-12)
+    horizontal_ys = tuple(
+        0.0 if idx == 0 else float(idx) * chosen_step for idx in range(j_min, j_max + 1)
+    )
+
+    return GridRenderPlan(
+        effective_step_world=chosen_step,
+        pixel_spacing=pixel_spacing,
+        vertical_world_xs=vertical_xs,
+        horizontal_world_ys=horizontal_ys,
+    )

@@ -55,7 +55,6 @@
 - src/coolnet/ui/bom_opex.py
 - src/coolnet/ui/calc_coordinator.py
 - src/coolnet/ui/canvas_geometry.py
-- src/coolnet/ui/canvas_widget.py
 - src/coolnet/ui/compliance_panel.py
 - src/coolnet/ui/engineering_cards.py
 - src/coolnet/ui/graph_editing.py
@@ -69,7 +68,7 @@
 - src/coolnet/ui/underlay_renderer.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 61 plikow
+- tests/: 63 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -699,6 +698,8 @@ WORLD_COORD_LIMIT: Final[float] = 100000.0
 DEFAULT_SCALE_MIN: Final[float] = 0.1
 DEFAULT_SCALE_MAX: Final[float] = 5.0
 DEFAULT_GRID_STEP: Final[float] = 20.0
+MIN_GRID_PIXEL_SPACING: Final[float] = 10.0
+ZOOM_STEP_FACTOR: Final[float] = 1.15
 DEFAULT_HIT_RADIUS_PX: Final[float] = 8.0
 DEFAULT_NODE_RADIUS_WORLD: Final[float] = 12.0
 DEFAULT_FIT_MARGIN_PX: Final[float] = 40.0
@@ -716,6 +717,7 @@ dataclass CanvasRect2D: x_min: float, y_min: float, x_max: float, y_max: float
 dataclass Camera2D: scale: float = 1.0, offset_x_px: float = 0.0, offset_y_px: float = 0.0, scale_min: float = DEFAULT_SCALE_MIN, scale_max: float = DEFAULT_SCALE_MAX
 dataclass PolylineProjectionResult: segment_index: int, segment_u: float, alpha: float, closest_point: CanvasPoint2D, distance: float
 dataclass HitTestResult: kind: HitTargetKind, target_id: str | None = None, alpha: float | None = None, projected_world: CanvasPoint2D | None = None, distance_world: float | None = None
+dataclass GridRenderPlan: effective_step_world: float, pixel_spacing: float, vertical_world_xs: tuple[float, ...], horizontal_world_ys: tuple[float, ...]
 def validate_world_point(point: CanvasPoint2D, *, check_bounds: bool=False) -> CanvasPoint2D
 def world_to_screen(camera: Camera2D, point: CanvasPoint2D) -> CanvasPoint2D
 def screen_to_world(camera: Camera2D, screen_point: CanvasPoint2D) -> CanvasPoint2D
@@ -736,52 +738,6 @@ def count_orthogonal_bends(points: Sequence[CanvasPoint2D]) -> int
 def project_point_onto_polyline(query: CanvasPoint2D, polyline: Sequence[CanvasPoint2D]) -> PolylineProjectionResult
 def split_polyline_at_alpha(polyline: Sequence[CanvasPoint2D], alpha: float) -> tuple[CanvasPoint2D, tuple[CanvasPoint2D, ...], tuple[CanvasPoint2D, ...]]
 def hit_test_zone(camera: Camera2D, zone: ProjectZoneSI, screen_point: CanvasPoint2D, *, hit_radius_px: float=DEFAULT_HIT_RADIUS_PX, node_radius_world: float=DEFAULT_NODE_RADIUS_WORLD, grid_step: float | None=DEFAULT_GRID_STEP) -> HitTestResult
-
-### src/coolnet/ui/canvas_widget.py
-int: coolnet.core.network_topology, coolnet.project.models, coolnet.ui.canvas_geometry, coolnet.ui.graph_editing, coolnet.ui.session_controller, coolnet.ui.unit_presenter
-MIN_GRID_PIXEL_SPACING: Final[float] = 10.0
-DEFAULT_CANVAS_WIDTH_PX: Final[int] = 800
-DEFAULT_CANVAS_HEIGHT_PX: Final[int] = 560
-ZOOM_STEP_FACTOR: Final[float] = 1.15
-CRITICAL_HALO_EXTRA_WIDTH_PX: Final[float] = 5.0
-CRITICAL_HALO_COLOR_HEX: Final[str] = '#BAE6FD'
-SELECTION_HIGHLIGHT_COLOR_HEX: Final[str] = '#2563EB'
-RUBBERBAND_OUTLINE_HEX: Final[str] = '#2563EB'
-CANVAS_BG_HEX: Final[str] = '#FAFAFA'
-GRID_LINE_HEX: Final[str] = '#E5E7EB'
-GRID_MAJOR_LINE_HEX: Final[str] = '#D1D5DB'
-class CanvasWidgetError(ValueError)
-class CanvasInteractionMode(StrEnum): SELECT='select', PAN='pan', SPLIT_EDGE='split_edge'
-dataclass GridRenderPlan: effective_step_world: float, pixel_spacing: float, vertical_world_xs: tuple[float, ...], horizontal_world_ys: tuple[float, ...]
-class SchematicCanvasWidget(ttk.Frame)
-  def __init__(self, master: tk.Misc, session: ProjectSessionController, *, width: int=DEFAULT_CANVAS_WIDTH_PX, height: int=DEFAULT_CANVAS_HEIGHT_PX, grid_step: float=DEFAULT_GRID_STEP, snap_to_grid: bool=True, show_grid: bool=True, on_selection_changed: Callable[[SessionSelectionState], None] | None=None, on_zone_edited: Callable[[str], None] | None=None, on_error: Callable[[str], None] | None=None) -> None
-  @property def canvas(self) -> tk.Canvas
-  @property def session(self) -> ProjectSessionController
-  @property def camera(self) -> Camera2D
-  @property def mode(self) -> CanvasInteractionMode
-  @property def grid_step(self) -> float
-  @property def snap_to_grid(self) -> bool
-  @property def show_grid(self) -> bool
-  @property def is_dragging(self) -> bool
-  @property def active_tooltip_text(self) -> str | None
-  def set_mode(self, mode: CanvasInteractionMode) -> None
-  def set_snap_to_grid(self, enabled: bool) -> None
-  def set_show_grid(self, enabled: bool) -> None
-  def set_grid_step(self, step: float) -> None
-  def set_camera(self, camera: Camera2D) -> None
-  def viewport_size_px(self) -> tuple[float, float]
-  def ensure_active_zone_positions(self, *, record_history: bool=False) -> bool
-  def fit_to_zone(self) -> Camera2D
-  def center_on_target(self, target_kind: str, target_id: str | None) -> Camera2D
-  def zoom_at_screen_point(self, zoom_factor: float, x_px: float, y_px: float) -> Camera2D
-  def pan_by_pixels(self, dx_px: float, dy_px: float) -> Camera2D
-  def split_edge_at(self, edge_id: str, *, alpha: float=0.5) -> EdgeSplitResult | None
-  def handle_pointer_down(self, x_px: float, y_px: float, *, additive: bool=False) -> HitTestResult
-  def handle_pointer_move(self, x_px: float, y_px: float) -> None
-  def handle_pointer_up(self, x_px: float, y_px: float, *, additive: bool=False) -> None
-  def delete_selected_elements(self) -> bool
-  def redraw(self) -> None
-  def destroy(self) -> None
 def compute_grid_render_plan(camera: Camera2D, viewport_width_px: float, viewport_height_px: float, *, base_grid_step: float=DEFAULT_GRID_STEP, min_pixel_spacing: float=MIN_GRID_PIXEL_SPACING) -> GridRenderPlan
 
 ### src/coolnet/ui/compliance_panel.py
@@ -795,7 +751,7 @@ class ComplianceModulePanel(ttk.Frame)
   def apply_room_params_to_active_zone(self) -> bool
 
 ### src/coolnet/ui/engineering_cards.py
-int: coolnet.core.thermal_insulation, coolnet.project.element_params, coolnet.project.models, coolnet.ui.unit_presenter
+int: coolnet.project.element_params, coolnet.project.models, coolnet.ui.unit_presenter
 class EngineeringCardsError(ValueError)
 class EngineeringCardsSection(ttk.Frame)
   def __init__(self, master: tk.Misc, *, on_structure_changed: Callable[[], None] | None=None) -> None
@@ -953,7 +909,7 @@ def verify_roundtrip_forward_backward(form: GuiCalculationInput, repo: CatalogRe
 def compare_material_pipes(form: GuiCalculationInput, material_id: str, repo: CatalogRepository | None=None) -> tuple[PipeComparisonRow, ...]
 
 ### src/coolnet/ui/schematic_canvas_v2.py
-int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.refrigeration_diag, coolnet.project.models, coolnet.ui.canvas_geometry, coolnet.ui.canvas_widget, coolnet.ui.graph_editing, coolnet.ui.session_controller, coolnet.ui.underlay_geometry, coolnet.ui.underlay_renderer, coolnet.ui.unit_presenter, coolnet.ui.workbench_helpers
+int: coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.refrigeration_diag, coolnet.project.models, coolnet.ui.canvas_geometry, coolnet.ui.graph_editing, coolnet.ui.session_controller, coolnet.ui.underlay_geometry, coolnet.ui.underlay_renderer, coolnet.ui.unit_presenter, coolnet.ui.workbench_helpers
 class SchematicCanvasV2Error(ValueError)
 class ColorSchemeMode(StrEnum): DIAGNOSTIC='diagnostic', ZONE='zone'
 class EditorToolMode(StrEnum): SELECT='select', PLACE_NODE='place_node', DRAW_EDGE='draw_edge', CALIBRATE_UNDERLAY='calibrate_underlay', MEASURE_RULER='measure_ruler'

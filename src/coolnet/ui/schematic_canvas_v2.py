@@ -31,6 +31,7 @@ from coolnet.ui.canvas_geometry import (
     DEFAULT_GRID_STEP,
     DEFAULT_HIT_RADIUS_PX,
     DEFAULT_NODE_RADIUS_WORLD,
+    ZOOM_STEP_FACTOR,
     Camera2D,
     CanvasRect2D,
     HitTargetKind,
@@ -44,7 +45,6 @@ from coolnet.ui.canvas_geometry import (
     world_to_screen,
     zoom_camera_at_screen_point,
 )
-from coolnet.ui.canvas_widget import ZOOM_STEP_FACTOR
 from coolnet.ui.graph_editing import (
     auto_layout_zone_tree,
     delete_elements,

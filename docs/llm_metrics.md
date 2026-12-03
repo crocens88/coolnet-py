@@ -71,6 +71,12 @@
 | 2026-11-30 15:18 | A4-PDF-2 | GUI-Dev | Sredni | default | 0 | 4527 | 42177 | - | FAIL | src\coolnet\ui\underlay_renderer.py; src\coolnet\ui\schematic_canvas_v2.py; src\coolnet\ui\main_window.py; tests\test_underlay_renderer.py; tests\test_underlay_ui_integration.py | 1. strzal |
 | 2026-11-30 15:18 | A4-PDF-2 | GUI-Dev | Sredni | default | 1 | 739 | 6690 | - | OK | tests\test_underlay_renderer.py; tests\test_underlay_ui_integration.py | fix E501, dpi<=600 i undo/redo return |
 | 2026-12-01 18:24 | A3B.2 | Inzynier | Gemini | default | 1 | 5699 | 79098 | - | OK | src/coolnet/ui/module_panels.py; src/coolnet/ui/main_window.py; tests/test_ui_module_panels.py; docs/mapa_kodu.md; docs/status.md | Wpiecie ComplianceModulePanel w Workbench Switcher i main_window (754 passed) |
+| 2026-12-03 10:52 | sesja1_krok1A_canvas_grid_plan | Programista | auto | default | 0 | 3091 | 30116 | - | FAIL | src\coolnet\ui\canvas_geometry.py; src\coolnet\ui\schematic_canvas_v2.py; tests\test_canvas_grid_plan.py | konsolidacja canvas_geometry i usuniecie canvas_widget |
+| 2026-12-03 10:57 | s1_k1b_engineering_cards_clean | Programista | auto | default | 0 | 1304 | 12684 | - | FAIL | src\coolnet\ui\engineering_cards.py; tests\test_engineering_cards_clean.py | wdrozenie |
+| 2026-12-03 10:58 | sesja1_krok1A_canvas_grid_plan | Programista | auto | default | 1 | 3095 | 30126 | - | OK | src\coolnet\ui\canvas_geometry.py; src\coolnet\ui\schematic_canvas_v2.py; tests\test_canvas_grid_plan.py | poprawka testu walidacji Camera2D |
+| 2026-12-03 10:59 | s1_k1b_engineering_cards_clean | Programista | auto | default | 1 | 1305 | 12693 | - | FAIL | src\coolnet\ui\engineering_cards.py; tests\test_engineering_cards_clean.py | poprawka 1 |
+| 2026-12-03 11:00 | s1_k1b_engineering_cards_clean | Programista | auto | default | 2 | 1309 | 12784 | - | FAIL | src\coolnet\ui\engineering_cards.py; tests\test_engineering_cards_clean.py | poprawka 2 |
+| 2026-12-03 11:06 | s1_k1b_engineering_cards_clean_fix | Programista | auto | default | 1 | 1314 | 12818 | - | OK | src\coolnet\ui\engineering_cards.py; tests\test_engineering_cards_clean.py | poprawka kontekstu Patch-File |
 
 ## Podsumowanie wedlug modelu
 
@@ -80,3 +86,4 @@
 | Carbon | 13 | 25 | 18955 | 187662 | 14436 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |
 | Gemini | 1 | 1 | 5699 | 79098 | 79098 | - |
+| auto | 6 | 5 | 11418 | 111221 | 18537 | - |
