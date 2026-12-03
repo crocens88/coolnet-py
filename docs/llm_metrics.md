@@ -91,6 +91,13 @@
 | 2026-12-03 14:07 | sesja3_krok3B_2a | Programista | auto | default | 0 | 459 | 4588 | - | OK | tests\test_ui_module_panels.py; tests\test_inspector_engineering_v2.py | wdrozenie |
 | 2026-12-03 14:13 | sesja3_krok3B_2b | Programista | auto | default | 0 | 812 | 6910 | - | OK | tests\test_ui_main_window.py; tests\test_m5_acceptance.py | wdrozenie |
 | 2026-12-03 14:19 | odbior_faza1_v0.9.0-clean | Tester | auto | default | 0 | 2387 | 24022 | - | OK | src/coolnet/project/models.py; src/coolnet/project/persistence.py | zbiorczy odbior Fazy 1 |
+| 2026-12-03 22:12 | sesja1_krok1c | Programista | auto | default | 0 | 1952 | 20660 | - | FAIL | src\coolnet\ui\quick_pipe_calc.py; src\coolnet\ui\engineering_cards.py; tests\test_quick_pipe_calc.py; tests\test_engineering_cards.py | wdrozenie |
+| 2026-12-03 22:13 | s1_k1a_valve_sizing | Programista | auto | default | 0 | 1040 | 9456 | - | FAIL | src\coolnet\core\valve_sizing.py; tests\test_valve_sizing.py | wdrozenie |
+| 2026-12-03 22:14 | sesja1_krok1c | Programista | auto | default | 1 | 1952 | 20660 | - | OK | src\coolnet\ui\quick_pipe_calc.py; src\coolnet\ui\engineering_cards.py; tests\test_quick_pipe_calc.py; tests\test_engineering_cards.py | brak test_module_panels.py |
+| 2026-12-03 22:15 | s1_k1a_valve_sizing | Programista | auto | default | 1 | 1041 | 9464 | - | FAIL | src\coolnet\core\valve_sizing.py; tests\test_valve_sizing.py | fix FittingSnapshotSI category |
+| 2026-12-03 22:16 | krok_1b_sizing_neighbors | Programista | auto | default | 0 | 2530 | 21646 | - | FAIL | src\coolnet\core\pipe_sizing.py; src\coolnet\core\network_sizing.py; tests\test_sizing_neighbors.py | wdrozenie |
+| 2026-12-03 22:17 | s1_k1a_valve_sizing | Programista | auto | default | 2 | 1041 | 9464 | - | OK | src\coolnet\core\valve_sizing.py; tests\test_valve_sizing.py | fix delta_p_miejsc_pa |
+| 2026-12-03 22:17 | krok_1b_sizing_neighbors | Programista | auto | default | 1 | 2546 | 21794 | - | OK | src\coolnet\core\pipe_sizing.py; src\coolnet\core\network_sizing.py; tests\test_sizing_neighbors.py | fix_1 |
 
 ## Podsumowanie wedlug modelu
 
@@ -100,4 +107,4 @@
 | Carbon | 13 | 25 | 18955 | 187662 | 14436 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |
 | Gemini | 1 | 1 | 5699 | 79098 | 79098 | - |
-| auto | 20 | 14 | 39849 | 384671 | 19234 | - |
+| auto | 27 | 19 | 51951 | 497815 | 18438 | - |

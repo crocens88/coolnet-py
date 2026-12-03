@@ -39,9 +39,14 @@ from coolnet.core.network_topology import (
 )
 from coolnet.core.pipe_sizing import (
     DoubleRiserRecommendationSI,
+    NeighborComparisonSI,
+    NeighborPipeSummarySI,
+    NeighborRejectionCode,
     PipeSizingError,
     PipeSizingInputSI,
     SizingStatus,
+    _evaluate_candidate,
+    build_neighbor_comparison_si,
     select_pipe_from_series_si,
 )
 from coolnet.core.pipe_solver import (
@@ -73,6 +78,12 @@ from coolnet.core.thermo import (
     state_from_p_superheat_si,
     state_from_ph_si,
     state_from_pt_si,
+)
+from coolnet.core.two_phase import (
+    TwoPhaseError,
+    TwoPhaseEvolutionMode,
+    TwoPhasePipeInputSI,
+    solve_two_phase_pipe_si,
 )
 from coolnet.core.validation import (
     STANDARD_GRAVITY_M_S2,
@@ -121,6 +132,7 @@ class EdgeSizingSummarySI:
     final_velocity_max_m_s: float | None
     double_riser: DoubleRiserRecommendationSI | None = None
     issues: tuple[ValidationIssue, ...] = ()
+    neighbor_comparison: NeighborComparisonSI | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -675,6 +687,220 @@ def _determine_budgets(
     return None, DEFAULT_SECONDARY_DP_BUDGET_PA
 
 
+def _find_direct_neighbor_pipes(
+    reference_pipe: PipeSnapshotSI,
+    sorted_candidates: tuple[PipeSnapshotSI, ...],
+) -> tuple[PipeSnapshotSI | None, PipeSnapshotSI | None]:
+    same_material = [p for p in sorted_candidates if p.material_id == reference_pipe.material_id]
+    pool = same_material if same_material else list(sorted_candidates)
+    ref_d = reference_pipe.inner_diameter_m
+    smaller: PipeSnapshotSI | None = None
+    larger: PipeSnapshotSI | None = None
+    for pipe in pool:
+        if pipe.inner_diameter_m < ref_d - 1e-9:
+            smaller = pipe
+        elif pipe.inner_diameter_m > ref_d + 1e-9 and larger is None:
+            larger = pipe
+    return smaller, larger
+
+
+def _evaluate_two_phase_neighbor(
+    *,
+    step_direction: int,
+    pipe: PipeSnapshotSI | None,
+    reference_pipe: PipeSnapshotSI,
+    reference_is_feasible: bool,
+    net: ValidatedZoneNetworkSI,
+    edge_id: str,
+    p_in_pa: float,
+    inlet_enthalpy_j_kg: float,
+    mass_flow_kg_s: float,
+    area_changes: tuple,
+    design_p: float,
+    j_dop: float | None,
+) -> NeighborPipeSummarySI:
+    if pipe is None:
+        return NeighborPipeSummarySI(
+            step_direction=step_direction,
+            pipe=None,
+            is_series_boundary=True,
+            rejection_codes=(NeighborRejectionCode.SERIES_BOUNDARY,),
+        )
+    edge = net.get_edge(edge_id)
+    vol_m3 = pipe.unit_volume_m3_per_m * edge.length_m
+    if pipe.max_pressure_pa < max(p_in_pa, design_p):
+        return NeighborPipeSummarySI(
+            step_direction=step_direction,
+            pipe=pipe,
+            is_series_boundary=False,
+            internal_volume_m3=vol_m3,
+            rejection_codes=(NeighborRejectionCode.MAX_PRESSURE_EXCEEDED,),
+        )
+    assert net.fluid_name is not None
+    try:
+        tp_res = solve_two_phase_pipe_si(
+            TwoPhasePipeInputSI(
+                fluid_name=net.fluid_name,
+                pipe=pipe,
+                length_m=edge.length_m,
+                mass_flow_kg_s=mass_flow_kg_s,
+                p_in_pa=p_in_pa,
+                enthalpy_in_j_kg=inlet_enthalpy_j_kg,
+                evolution_mode=TwoPhaseEvolutionMode.ISENTHALPIC,
+                elevation_change_m=edge.elevation_change_m,
+                fittings=edge.fittings,
+                area_changes=area_changes,
+                zeta_extra=edge.zeta_extra,
+            )
+        )
+    except (TwoPhaseError, HydraulicsError, ThermoError):
+        return NeighborPipeSummarySI(
+            step_direction=step_direction,
+            pipe=pipe,
+            is_series_boundary=False,
+            internal_volume_m3=vol_m3,
+            rejection_codes=(NeighborRejectionCode.SOLVER_INFEASIBLE,),
+        )
+
+    codes: list[NeighborRejectionCode] = []
+    if max(tp_res.inlet.p_abs_pa, tp_res.outlet.p_abs_pa) > pipe.max_pressure_pa:
+        codes.append(NeighborRejectionCode.MAX_PRESSURE_EXCEEDED)
+    unit_dp = tp_res.delta_p_friction_pa / edge.length_m
+    if j_dop is not None and j_dop > 0.0 and unit_dp > j_dop:
+        codes.append(NeighborRejectionCode.PRESSURE_DROP_BUDGET_EXCEEDED)
+    if (
+        not codes
+        and step_direction == 1
+        and (reference_is_feasible or pipe.inner_diameter_m > reference_pipe.inner_diameter_m)
+    ):
+        codes.append(NeighborRejectionCode.OVERSIZED_VOLUME_PENALTY)
+
+    return NeighborPipeSummarySI(
+        step_direction=step_direction,
+        pipe=pipe,
+        is_series_boundary=False,
+        unit_friction_drop_pa_m=unit_dp,
+        internal_volume_m3=vol_m3,
+        rejection_codes=tuple(codes),
+    )
+
+
+def _build_network_edge_neighbor_comparison(
+    *,
+    net: ValidatedZoneNetworkSI,
+    edge_id: str,
+    reference_pipe: PipeSnapshotSI,
+    reference_is_feasible: bool,
+    sorted_candidates: tuple[PipeSnapshotSI, ...],
+    solution: ZoneNetworkSolverResultSI,
+    inlet_enthalpy_j_kg: float,
+    nominal_mass_flow_kg_s: float,
+    min_load_fraction: float,
+    area_changes: tuple,
+    criteria_eff: ZoneDesignCriteriaSI,
+    design_p: float,
+    p_ref: float,
+    j_dop: float | None,
+    t_guess_k: float | None,
+    allow_double_riser: bool,
+) -> NeighborComparisonSI:
+    edge = net.get_edge(edge_id)
+    solved_edge = solution.get_edge(edge_id)
+    smaller_pipe, larger_pipe = _find_direct_neighbor_pipes(reference_pipe, sorted_candidates)
+
+    if net.zone is PipelineZone.TWO_PHASE:
+        p_in = (
+            solved_edge.two_phase_result.inlet.p_abs_pa
+            if solved_edge.two_phase_result is not None
+            else p_ref
+        )
+        smaller_s = _evaluate_two_phase_neighbor(
+            step_direction=-1,
+            pipe=smaller_pipe,
+            reference_pipe=reference_pipe,
+            reference_is_feasible=reference_is_feasible,
+            net=net,
+            edge_id=edge_id,
+            p_in_pa=p_in,
+            inlet_enthalpy_j_kg=inlet_enthalpy_j_kg,
+            mass_flow_kg_s=nominal_mass_flow_kg_s,
+            area_changes=area_changes,
+            design_p=design_p,
+            j_dop=j_dop,
+        )
+        larger_s = _evaluate_two_phase_neighbor(
+            step_direction=1,
+            pipe=larger_pipe,
+            reference_pipe=reference_pipe,
+            reference_is_feasible=reference_is_feasible,
+            net=net,
+            edge_id=edge_id,
+            p_in_pa=p_in,
+            inlet_enthalpy_j_kg=inlet_enthalpy_j_kg,
+            mass_flow_kg_s=nominal_mass_flow_kg_s,
+            area_changes=area_changes,
+            design_p=design_p,
+            j_dop=j_dop,
+        )
+        return NeighborComparisonSI(
+            reference_pipe=reference_pipe,
+            reference_internal_volume_m3=reference_pipe.unit_volume_m3_per_m * edge.length_m,
+            smaller=smaller_s,
+            larger=larger_s,
+        )
+
+    p_in = (
+        solved_edge.single_phase_result.inlet.p_abs_pa
+        if solved_edge.single_phase_result is not None
+        else p_ref
+    )
+    inlet_boundary = _build_edge_boundary(
+        p_abs_pa=p_in,
+        inlet_enthalpy_j_kg=inlet_enthalpy_j_kg,
+        secondary_fluid=net.secondary_fluid,
+        t_guess_k=t_guess_k,
+    )
+    neighbor_pipes = tuple(p for p in (smaller_pipe, larger_pipe) if p is not None)
+    eff_j_dop = j_dop if (j_dop is not None and j_dop > 0.0) else None
+    local_req = PipeSizingInputSI(
+        candidates=neighbor_pipes if neighbor_pipes else (reference_pipe,),
+        zone=net.zone,
+        length_m=edge.length_m,
+        mass_flow_nominal_kg_s=nominal_mass_flow_kg_s,
+        boundary=inlet_boundary,
+        direction=CalculationDirection.FORWARD,
+        fluid_name=net.fluid_name,
+        secondary_fluid=net.secondary_fluid,
+        elevation_change_m=edge.elevation_change_m,
+        fittings=edge.fittings,
+        area_changes=area_changes,
+        zeta_extra=edge.zeta_extra,
+        min_load_fraction=min_load_fraction,
+        design_pressure_pa=design_p,
+        criteria=criteria_eff,
+        max_unit_friction_drop_pa_m=eff_j_dop,
+        allow_double_riser=allow_double_riser,
+    )
+    required_p_max = max(inlet_boundary.p_abs_pa, design_p)
+    neighbor_evals = tuple(
+        _evaluate_candidate(
+            pipe=pipe,
+            request=local_req,
+            eff_criteria=criteria_eff,
+            required_p_max=required_p_max,
+            mass_flow_kg_s=nominal_mass_flow_kg_s,
+            min_load_fraction=min_load_fraction,
+        )
+        for pipe in neighbor_pipes
+    )
+    return build_neighbor_comparison_si(
+        reference_pipe=reference_pipe,
+        reference_is_feasible=reference_is_feasible,
+        evaluations=neighbor_evals,
+        request=local_req,
+    )
+
+
 def size_zone_network_si(request: NetworkSizingInputSI) -> NetworkSizingResultSI:
     net, sorted_candidates, locked_set, max_iter = _validate_sizing_request(request)
     solver_input = request.solver_input
@@ -1183,6 +1409,33 @@ def size_zone_network_si(request: NetworkSizingInputSI) -> NetworkSizingResultSI
             )
         )
 
+    edge_neighbors: dict[str, NeighborComparisonSI | None] = {}
+    for e in net.edges:
+        eid = e.edge_id
+        bal_edge = balance.get_edge(eid)
+        if not bal_edge.is_active:
+            edge_neighbors[eid] = None
+            continue
+        es_diag = diagnostics.get_edge_summary(eid)
+        edge_neighbors[eid] = _build_network_edge_neighbor_comparison(
+            net=net,
+            edge_id=eid,
+            reference_pipe=selected_pipes[eid],
+            reference_is_feasible=es_diag.is_edge_ok,
+            sorted_candidates=sorted_candidates,
+            solution=solution,
+            inlet_enthalpy_j_kg=bal_edge.inlet_enthalpy_j_kg,
+            nominal_mass_flow_kg_s=bal_edge.nominal_mass_flow_kg_s,
+            min_load_fraction=bal_edge.effective_min_load_fraction,
+            area_changes=bal_edge.effective_area_changes,
+            criteria_eff=criteria_eff,
+            design_p=design_p,
+            p_ref=p_ref,
+            j_dop=j_dop_edge.get(eid),
+            t_guess_k=t_guess_k,
+            allow_double_riser=request.allow_double_riser,
+        )
+
     edge_summaries = tuple(
         EdgeSizingSummarySI(
             edge_id=e.edge_id,
@@ -1201,6 +1454,7 @@ def size_zone_network_si(request: NetworkSizingInputSI) -> NetworkSizingResultSI
             ),
             double_riser=edge_double_risers.get(e.edge_id),
             issues=tuple(edge_issues[e.edge_id]),
+            neighbor_comparison=edge_neighbors[e.edge_id],
         )
         for e in net.edges
     )

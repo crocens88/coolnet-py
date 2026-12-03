@@ -7,6 +7,7 @@ import pytest
 from coolnet.catalog.factory_data import MAT_CU_DHP, MAT_PPR
 from coolnet.catalog.repository import CatalogRepository
 from coolnet.ui.quick_pipe_calc import (
+    POPULAR_REFRIGERANTS,
     GuiCalculationInput,
     build_demo_presets,
     calculate_from_form,
@@ -21,26 +22,34 @@ def quick_pipe_env() -> tuple[CatalogRepository, dict[str, GuiCalculationInput]]
     return repo, build_demo_presets(repo)
 
 
-def test_demo_presets_validity_and_safety_block(
+def test_demo_presets_validity_and_phase2_fluid_block(
     quick_pipe_env: tuple[CatalogRepository, dict[str, GuiCalculationInput]],
 ) -> None:
     repo, presets = quick_pipe_env
-    assert len(presets) == 6
+    assert len(presets) == 5
+    assert "Tłoczenie R410A (wysokie ciśn.)" in presets
 
-    items = list(presets.items())
-    for name, form in items[:5]:
+    for name, form in presets.items():
         out = calculate_from_form(form, repo)
         assert out.ok is True, f"Preset {name!r} failed: {out.headline} — {out.report_text}"
         assert out.report_text.strip() != ""
         assert out.pipe_volume_l is not None and out.pipe_volume_l > 0.0
         assert out.fluid_charge_kg is not None and out.fluid_charge_kg > 0.0
 
-    alarm_name, alarm_form = items[5]
-    alarm_out = calculate_from_form(alarm_form, repo)
-    assert "R717" in alarm_name
-    assert alarm_out.ok is False
-    assert alarm_out.status_level == "error"
-    assert "ChemicalIncompatibilityError" in alarm_out.headline
+    assert len(POPULAR_REFRIGERANTS) == 12
+    assert "R744" not in POPULAR_REFRIGERANTS
+    assert "R717" not in POPULAR_REFRIGERANTS
+
+    base_ref = presets["Ssanie R448A (zeotrop)"]
+    for blocked in ("R744", "CO2", "R717", "NH3"):
+        out = calculate_from_form(replace(base_ref, fluid_name=blocked), repo)
+        assert out.ok is False
+        assert out.status_level == "error"
+        assert "Fazie 2" in out.report_text
+
+    blocked_rows = compare_material_pipes(replace(base_ref, fluid_name="R744"), MAT_CU_DHP, repo)
+    assert len(blocked_rows) > 0
+    assert all(not r.ok for r in blocked_rows)
 
 
 def test_water_and_mpg_power_mode_and_glycol_conversion(

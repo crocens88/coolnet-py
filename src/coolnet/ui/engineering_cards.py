@@ -754,12 +754,6 @@ class EngineeringCardsSection(ttk.Frame):
             )
         elif kind == NodeDeviceKind.CONDENSER:
             cd = eff.condenser if eff.condenser is not None else CondenserParamsSI()
-            row = self._add_bool_row(
-                row,
-                "is_transcritical_gas_cooler",
-                "Tryb Gas Cooler:",
-                cd.is_transcritical_gas_cooler,
-            )
             row = self._add_quantity_row(
                 row,
                 "t_cond_sat_k",
@@ -875,9 +869,6 @@ class EngineeringCardsSection(ttk.Frame):
             self._update_scalar_in_place("min_capacity_fraction", cp.min_capacity_fraction)
         elif kind == NodeDeviceKind.CONDENSER:
             cd = eff.condenser if eff.condenser is not None else CondenserParamsSI()
-            self._update_bool_in_place(
-                "is_transcritical_gas_cooler", cd.is_transcritical_gas_cooler
-            )
             self._update_quantity_in_place(
                 "t_cond_sat_k", cd.t_cond_sat_k, DisplayQuantityKind.TEMPERATURE
             )
@@ -1097,9 +1088,7 @@ class EngineeringCardsSection(ttk.Frame):
                 assert cd_base is not None
                 cd_new = replace(
                     cd_base,
-                    is_transcritical_gas_cooler=self._bool_values[
-                        "is_transcritical_gas_cooler"
-                    ],
+                    is_transcritical_gas_cooler=False,
                     t_cond_sat_k=self._resolve_optional_quantity_si("t_cond_sat_k", prefs),
                     subcooling_k=self._resolve_quantity_si("subcooling_k", prefs),
                     outlet_temp_k=self._resolve_quantity_si("outlet_temp_k", prefs),

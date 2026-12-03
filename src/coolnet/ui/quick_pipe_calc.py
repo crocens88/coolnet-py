@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Final
 
-from coolnet.catalog.factory_data import MAT_CU_DHP, MAT_CUFE2P_K65, MAT_PPR, MAT_STEEL_STAINLESS
+from coolnet.catalog.factory_data import MAT_CU_DHP, MAT_PPR, MAT_STEEL_STAINLESS
 from coolnet.catalog.losses import InstalledFittingSI
 from coolnet.catalog.models import CatalogError, LossModelType, PipeSnapshotSI, PipeSpecSI
 from coolnet.catalog.repository import CatalogRepository
@@ -26,7 +26,7 @@ from coolnet.core.secondary_fluids import (
     mass_flow_from_heat_power_si,
     secondary_fluid_state_si,
 )
-from coolnet.core.thermo import ThermoError
+from coolnet.core.thermo import ThermoError, resolve_fluid
 from coolnet.core.units import (
     STANDARD_ATMOSPHERE_PA,
     QuantityCategory,
@@ -44,8 +44,9 @@ from coolnet.core.validation import InputValidationError
 
 POPULAR_REFRIGERANTS: Final[tuple[str, ...]] = (
     "R448A", "R134a", "R404A", "R407C", "R410A", "R449A", "R452A",
-    "R507A", "R290", "R600a", "R717", "R744", "R1234yf", "R1234ze(E)",
+    "R507A", "R290", "R600a", "R1234yf", "R1234ze(E)",
 )
+_DISABLED_PHASE2_FLUIDS: Final[frozenset[str]] = frozenset({"R744", "R717"})
 _DOMAIN_ERRORS = (
     UnitConversionError, InputValidationError, ThermoError, SecondaryFluidError,
     CatalogError, HydraulicsError, PipeSolverError, ValueError,
@@ -139,9 +140,9 @@ def build_demo_presets(repo: CatalogRepository | None = None) -> dict[str, GuiCa
             state_value=4.0, length_m=20.0, elevation_change_m=6.0, flow_value=250.0,
             fittings=((el, 2),),
         ),
-        "CO2 Transkrytyczne (K65)": GuiCalculationInput(
-            "refrigerant", "R744", pipe_id=_pipe(MAT_CUFE2P_K65, 0.014, 12_000_000.0), p_in=90.0,
-            state_mode="temp", state_value=38.0, length_m=15.0, flow_value=400.0,
+        "Tłoczenie R410A (wysokie ciśn.)": GuiCalculationInput(
+            "refrigerant", "R410A", pipe_id=cu13, p_in=26.0, state_mode="temp",
+            state_value=75.0, length_m=15.0, elevation_change_m=3.0, flow_value=220.0,
             fittings=((el, 3),),
         ),
         "Woda lodowa (50 kW, ΔT=5 K)": GuiCalculationInput(
@@ -154,10 +155,6 @@ def build_demo_presets(repo: CatalogRepository | None = None) -> dict[str, GuiCa
             pipe_id=_pipe(mpg_mat, 0.040), p_in=2.5, p_unit="bar(g)", state_mode="temp",
             state_value=-4.0, length_m=40.0, elevation_change_m=3.0, flow_mode="power",
             flow_value=35.0, flow_unit="kW", fittings=((el, 4),), out_p_unit="bar(g)",
-        ),
-        "Alarm bezpieczeństwa: Cu + R717": GuiCalculationInput(
-            "refrigerant", "R717", pipe_id=cu20, p_in=5.0, state_mode="superheat",
-            state_value=8.0, length_m=10.0, flow_value=180.0,
         ),
     }
 
@@ -217,6 +214,11 @@ def _prepare_run_input(
         sec_spec, fluid_name = SecondaryFluidSpecSI(carrier=carrier, mass_fraction=w_g), None
         meta = (w_g, temp_from_si(sec.t_freeze_k, "°C"), sec.freeze_margin_k)
     elif form.medium_kind == "refrigerant":
+        if resolve_fluid(form.fluid_name).canonical_name in _DISABLED_PHASE2_FLUIDS:
+            raise ValueError(
+                "Czynniki R744 (CO2) i R717 (NH3) sa wylaczone w Fazie 2 "
+                "(tylko obiegi podkrytyczne HFC/HFO/HC)."
+            )
         if form.flow_mode == "power":
             raise ValueError("Power flow mode (kW) applies only to secondary fluids.")
         if form.flow_mode == "mass":

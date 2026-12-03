@@ -42,6 +42,7 @@
 - src/coolnet/core/two_phase.py
 - src/coolnet/core/units.py
 - src/coolnet/core/validation.py
+- src/coolnet/core/valve_sizing.py
 - src/coolnet/project/__init__.py
 - src/coolnet/project/element_params.py
 - src/coolnet/project/history.py
@@ -64,7 +65,7 @@
 - src/coolnet/ui/underlay_renderer.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 61 plikow
+- tests/: 63 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -120,14 +121,14 @@ dataclass ZoneNetworkDiagnosticsResultSI: zone: PipelineZone, archetype: TreeArc
 def evaluate_zone_network_diagnostics_si(*, network: ValidatedZoneNetworkSI, solution: ZoneNetworkSolverResultSI, criteria: ZoneDesignCriteriaSI | None=None, zone_max_delta_t_sat_k: float | None=None) -> ZoneNetworkDiagnosticsResultSI
 
 ### src/coolnet/core/network_sizing.py
-int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_diagnostics, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_sizing, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.validation
+int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_diagnostics, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_sizing, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.two_phase, coolnet.core.validation
 DEFAULT_SIZING_MAX_ITER: Final[int] = 60
 DEFAULT_SECONDARY_DP_BUDGET_PA: Final[float] = 50000.0
 class NetworkSizingError(ValueError)
 class EdgeSizingStatus(StrEnum): SINGLE_SELECTED='single_selected', DOUBLE_RISER='double_riser', LOCKED='locked', SKIPPED_INACTIVE='skipped_inactive', NO_SUITABLE_PIPE='no_suitable_pipe'
 class NetworkSizingStatus(StrEnum): OPTIMAL='optimal', PARTIAL_LOCKED_LIMIT='partial_locked_limit', BUDGET_UNACHIEVABLE='budget_unachievable', IDLE_NETWORK='idle_network'
 dataclass DoubleRiserEdgePlanSI: edge_id: str, recommendation: DoubleRiserRecommendationSI
-dataclass EdgeSizingSummarySI: edge_id: str, status: EdgeSizingStatus, initial_pipe: PipeSnapshotSI, selected_pipe: PipeSnapshotSI, was_modified: bool, allocated_unit_dp_pa_m: float | None, final_delta_p_friction_pa: float, final_velocity_max_m_s: float | None, double_riser: DoubleRiserRecommendationSI | None = None, issues: tuple[ValidationIssue, ...] = ()
+dataclass EdgeSizingSummarySI: edge_id: str, status: EdgeSizingStatus, initial_pipe: PipeSnapshotSI, selected_pipe: PipeSnapshotSI, was_modified: bool, allocated_unit_dp_pa_m: float | None, final_delta_p_friction_pa: float, final_velocity_max_m_s: float | None, double_riser: DoubleRiserRecommendationSI | None = None, issues: tuple[ValidationIssue, ...] = (), neighbor_comparison: NeighborComparisonSI | None = None
 dataclass NetworkSizingInputSI: solver_input: ZoneNetworkSolverInputSI, candidates: tuple[PipeSnapshotSI, ...], locked_edge_ids: tuple[str, ...] = (), criteria: ZoneDesignCriteriaSI | None = None, max_delta_t_sat_budget_k: float | None = None, max_delta_p_budget_pa: float | None = None, design_pressure_pa: float | None = None, allow_double_riser: bool = True, max_global_iterations: int = DEFAULT_SIZING_MAX_ITER
 dataclass NetworkSizingResultSI: status: NetworkSizingStatus, sized_solver_input: ZoneNetworkSolverInputSI, solution: ZoneNetworkSolverResultSI, diagnostics: ZoneNetworkDiagnosticsResultSI, criteria: ZoneDesignCriteriaSI, target_delta_t_sat_k: float | None, target_delta_p_pa: float, achieved_critical_delta_t_sat_k: float | None, achieved_critical_delta_p_pa: float, is_budget_met: bool, global_iterations: int, edge_summaries: tuple[EdgeSizingSummarySI, ...], double_risers: tuple[DoubleRiserEdgePlanSI, ...], unfeasible_edge_ids: tuple[str, ...], issues: tuple[ValidationIssue, ...] = ()
   def get_edge_summary(self, edge_id: str) -> EdgeSizingSummarySI
@@ -205,8 +206,12 @@ class SizingStatus(StrEnum): SINGLE_PIPE_SELECTED='single_pipe_selected', DOUBLE
 dataclass PipeSizingInputSI: candidates: tuple[PipeSnapshotSI, ...], zone: PipelineZone, length_m: float, mass_flow_nominal_kg_s: float, boundary: BoundaryStateInputSI, direction: CalculationDirection = CalculationDirection.FORWARD, fluid_name: str | None = None, secondary_fluid: SecondaryFluidSpecSI | None = None, elevation_change_m: float = 0.0, fittings: tuple[InstalledFittingSI, ...] = (), area_changes: tuple[AreaChangeSpecSI, ...] = (), zeta_extra: float = 0.0, min_load_fraction: float = 1.0, design_pressure_pa: float | None = None, criteria: ZoneDesignCriteriaSI | None = None, max_delta_p_friction_pa: float | None = None, max_unit_friction_drop_pa_m: float | None = None, allow_double_riser: bool = True
 dataclass PipeCandidateEvaluationSI: pipe: PipeSnapshotSI, is_feasible: bool, is_feasible_at_nominal_only: bool, run_result: PipeSegmentRunResultSI | None, diagnostics: SegmentDiagnosticsResultSI | None, rejection_reasons: tuple[str, ...] = ()
 dataclass DoubleRiserRecommendationSI: small_riser: PipeSnapshotSI, auxiliary_riser: PipeSnapshotSI, small_riser_part_load_result: PipeSegmentRunResultSI, small_riser_part_load_diagnostics: SegmentDiagnosticsResultSI, small_riser_nominal_result: PipeSegmentRunResultSI, small_riser_nominal_diagnostics: SegmentDiagnosticsResultSI, auxiliary_riser_nominal_result: PipeSegmentRunResultSI, auxiliary_riser_nominal_diagnostics: SegmentDiagnosticsResultSI, small_riser_mass_flow_nominal_kg_s: float, auxiliary_riser_mass_flow_nominal_kg_s: float, nominal_pressure_drop_pa: float
-dataclass PipeSizingResultSI: status: SizingStatus, zone: PipelineZone, criteria: ZoneDesignCriteriaSI, selected_pipe: PipeSnapshotSI | None, selected_evaluation: PipeCandidateEvaluationSI | None, double_riser: DoubleRiserRecommendationSI | None, evaluations: tuple[PipeCandidateEvaluationSI, ...], issues: tuple[ValidationIssue, ...] = ()
+class NeighborRejectionCode(StrEnum): SERIES_BOUNDARY='SERIES_BOUNDARY', MAX_VELOCITY_EXCEEDED='MAX_VELOCITY_EXCEEDED', PRESSURE_DROP_BUDGET_EXCEEDED='PRESSURE_DROP_BUDGET_EXCEEDED', FLASH_GAS_OR_LOW_SUBCOOLING='FLASH_GAS_OR_LOW_SUBCOOLING', MAX_PRESSURE_EXCEEDED='MAX_PRESSURE_EXCEEDED', OIL_RETURN_FAILED='OIL_RETURN_FAILED', OVERSIZED_VOLUME_PENALTY='OVERSIZED_VOLUME_PENALTY', SOLVER_INFEASIBLE='SOLVER_INFEASIBLE'
+dataclass NeighborPipeSummarySI: step_direction: int, pipe: PipeSnapshotSI | None, is_series_boundary: bool, unit_friction_drop_pa_m: float | None = None, v_max_nominal_m_s: float | None = None, v_min_part_load_m_s: float | None = None, delta_t_sat_k: float | None = None, internal_volume_m3: float | None = None, rejection_codes: tuple[NeighborRejectionCode, ...] = ()
+dataclass NeighborComparisonSI: reference_pipe: PipeSnapshotSI, reference_internal_volume_m3: float, smaller: NeighborPipeSummarySI, larger: NeighborPipeSummarySI
+dataclass PipeSizingResultSI: status: SizingStatus, zone: PipelineZone, criteria: ZoneDesignCriteriaSI, selected_pipe: PipeSnapshotSI | None, selected_evaluation: PipeCandidateEvaluationSI | None, double_riser: DoubleRiserRecommendationSI | None, evaluations: tuple[PipeCandidateEvaluationSI, ...], issues: tuple[ValidationIssue, ...] = (), neighbor_comparison: NeighborComparisonSI | None = None
 def solve_parallel_riser_split_si(*, small_riser: PipeSnapshotSI, auxiliary_riser: PipeSnapshotSI, request: PipeSizingInputSI) -> tuple[PipeSegmentRunResultSI, PipeSegmentRunResultSI]
+def build_neighbor_comparison_si(*, reference_pipe: PipeSnapshotSI, reference_is_feasible: bool, evaluations: Sequence[PipeCandidateEvaluationSI], request: PipeSizingInputSI) -> NeighborComparisonSI
 def select_pipe_from_series_si(request: PipeSizingInputSI) -> PipeSizingResultSI
 
 ### src/coolnet/core/pipe_solver.py
@@ -357,6 +362,24 @@ dataclass ValidatedPipeSegmentSI: data: PipeSegmentSIInput, warnings: tuple[Vali
 def normalize_mass_flow_si(mass_flow_kg_s: float) -> float
 def validate_thermo_bounds_si(p_abs_pa: float, temp_k: float | None=None) -> None
 def validate_pipe_segment_si(segment: PipeSegmentSIInput) -> ValidatedPipeSegmentSI
+
+### src/coolnet/core/valve_sizing.py
+int: coolnet.catalog.losses, coolnet.core.network_diagnostics, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.refrigeration_diag, coolnet.core.validation
+KV_FLOW_FACTOR_SI: Final[float] = math.sqrt(KV_DELTA_P_FACTOR_SI)
+DEFAULT_MIN_BALANCING_VALVE_DP_PA: Final[float] = 3000.0
+DEFAULT_MIN_VALVE_AUTHORITY: Final[float] = 0.25
+DEFAULT_MIN_EXPANSION_DP_PA: Final[float] = 100000.0
+class ValveSizingError(ValueError)
+dataclass SecondaryBranchBalanceSI: leaf_node_id: str, is_active: bool, mass_flow_kg_s: float, rho_kg_m3: float, path_delta_p_pa: float, throttle_delta_p_pa: float | None, required_kv_m3_h: float | None, valve_authority: float | None, is_critical: bool, is_authority_ok: bool, issues: tuple[ValidationIssue, ...] = ()
+dataclass SecondaryBalancingResultSI: critical_leaf_node_id: str | None, critical_path_dp_pa: float, required_source_dp_pa: float, reference_dp_pa: float, source_available_dp_pa: float | None, min_valve_dp_pa: float, min_authority_threshold: float, source_dp_deficit_pa: float, branches: tuple[SecondaryBranchBalanceSI, ...], is_source_dp_ok: bool, is_all_ok: bool, issues: tuple[ValidationIssue, ...] = ()
+  def get_branch(self, leaf_node_id: str) -> SecondaryBranchBalanceSI
+dataclass ExpansionBoundaryLeafInputSI: leaf_node_id: str, p_evap_pa: float, cooling_capacity_w: float | None = None, distributor_dp_pa: float = 0.0
+dataclass ExpansionBoundaryLeafResultSI: leaf_node_id: str, is_active: bool, mass_flow_kg_s: float, cooling_capacity_w: float | None, rho_inlet_kg_m3: float, p_inlet_pa: float, p_evap_pa: float | None, distributor_dp_pa: float, available_dp_pa: float | None, inlet_subcooling_k: float | None, equivalent_liquid_kv_m3_h: float | None, is_feed_valid: bool, issues: tuple[ValidationIssue, ...] = ()
+dataclass LiquidExpansionBoundaryResultSI: min_exp_dp_pa: float, leaves: tuple[ExpansionBoundaryLeafResultSI, ...], is_all_ok: bool, issues: tuple[ValidationIssue, ...] = ()
+  def get_leaf(self, leaf_node_id: str) -> ExpansionBoundaryLeafResultSI
+def compute_kv_si(mass_flow_kg_s: float, rho_kg_m3: float, delta_p_pa: float) -> float
+def evaluate_secondary_balancing_si(*, network: ValidatedZoneNetworkSI, solution: ZoneNetworkSolverResultSI, diagnostics: ZoneNetworkDiagnosticsResultSI, source_available_dp_pa: float | None=None, min_valve_dp_pa: float=DEFAULT_MIN_BALANCING_VALVE_DP_PA, min_authority: float=DEFAULT_MIN_VALVE_AUTHORITY) -> SecondaryBalancingResultSI
+def evaluate_liquid_expansion_boundaries_si(*, network: ValidatedZoneNetworkSI, solution: ZoneNetworkSolverResultSI, diagnostics: ZoneNetworkDiagnosticsResultSI, leaf_specs: Sequence[ExpansionBoundaryLeafInputSI], min_exp_dp_pa: float=DEFAULT_MIN_EXPANSION_DP_PA) -> LiquidExpansionBoundaryResultSI
 
 ### src/coolnet/catalog/factory_data.py
 int: coolnet.catalog.models
@@ -781,7 +804,7 @@ def to_ascii_pl(text: str) -> str
 
 ### src/coolnet/ui/quick_pipe_calc.py
 int: coolnet.catalog.factory_data, coolnet.catalog.losses, coolnet.catalog.models, coolnet.catalog.repository, coolnet.cli.main, coolnet.core.hydraulics, coolnet.core.pipe_solver, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.units, coolnet.core.validation
-POPULAR_REFRIGERANTS: Final[tuple[str, ...]] = ('R448A', 'R134a', 'R404A', 'R407C', 'R410A', 'R449A', 'R452A', 'R507A', 'R290', 'R600a', 'R717', 'R744', 'R1234yf', 'R1234ze(E)')
+POPULAR_REFRIGERANTS: Final[tuple[str, ...]] = ('R448A', 'R134a', 'R404A', 'R407C', 'R410A', 'R449A', 'R452A', 'R507A', 'R290', 'R600a', 'R1234yf', 'R1234ze(E)')
 dataclass GuiCalculationInput: medium_kind: str, fluid_name: str = 'R448A', glycol_percent: float = 0.0, glycol_conc_basis: str = 'mass', pipe_id: str = '', p_in: float = 3.5, p_unit: str = 'bar(a)', p_atm_pa: float = STANDARD_ATMOSPHERE_PA, state_mode: str = 'superheat', state_value: float = 8.0, length_m: float = 25.0, elevation_change_m: float = 0.0, flow_mode: str = 'mass', flow_value: float = 160.0, flow_unit: str = 'kg/h', power_delta_t_k: float = 5.0, direction: str = 'forward', fittings: tuple[tuple[str, int], ...] = (), out_p_unit: str = 'bar(a)', out_dp_unit: str = 'kPa'
 dataclass GuiCalculationOutput: ok: bool, status_level: str, headline: str, report_text: str, result: PipeSegmentRunResultSI | None = None, pipe_snapshot: PipeSnapshotSI | None = None, resolved_mass_flow_kg_s: float | None = None, resolved_glycol_mass_fraction: float | None = None, freeze_temp_c: float | None = None, freeze_margin_k: float | None = None, pipe_volume_l: float | None = None, fluid_charge_kg: float | None = None, extra_notes: tuple[str, ...] = ()
 dataclass PipeComparisonRow: pipe_id: str, label: str, inner_diameter_mm: float, max_pressure_bar: float, ok: bool, status_text: str, v_max_m_s: float | None, delta_p_tot_display: float | None, unit_dp_pa_m: float | None, regime: str

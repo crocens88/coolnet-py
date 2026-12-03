@@ -144,14 +144,14 @@ def test_node_switching_all_five_device_kinds_and_build(local_tk_root: tk.Tk) ->
 
         section.set_field_value("device_kind", "condenser")
         assert section.layout_key == ("node", "condenser")
-        section.set_field_value("is_transcritical_gas_cooler", True)
+        assert "is_transcritical_gas_cooler" not in section.field_widgets
         section.set_field_value("t_cond_sat_k", "38.0")
         section.set_field_value("subcooling_k", "3.5")
         section.set_field_value("outlet_temp_k", "34.0")
         cd_res = section.build_node_params(None, prefs)
         assert cd_res.device_kind == NodeDeviceKind.CONDENSER
         assert cd_res.condenser is not None
-        assert cd_res.condenser.is_transcritical_gas_cooler is True
+        assert cd_res.condenser.is_transcritical_gas_cooler is False
         assert cd_res.condenser.t_cond_sat_k == pytest.approx(311.15)
         assert cd_res.condenser.subcooling_k == pytest.approx(3.5)
         assert cd_res.condenser.outlet_temp_k == pytest.approx(307.15)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
@@ -102,6 +103,38 @@ class DoubleRiserRecommendationSI:
     nominal_pressure_drop_pa: float
 
 
+class NeighborRejectionCode(StrEnum):
+    SERIES_BOUNDARY = "SERIES_BOUNDARY"
+    MAX_VELOCITY_EXCEEDED = "MAX_VELOCITY_EXCEEDED"
+    PRESSURE_DROP_BUDGET_EXCEEDED = "PRESSURE_DROP_BUDGET_EXCEEDED"
+    FLASH_GAS_OR_LOW_SUBCOOLING = "FLASH_GAS_OR_LOW_SUBCOOLING"
+    MAX_PRESSURE_EXCEEDED = "MAX_PRESSURE_EXCEEDED"
+    OIL_RETURN_FAILED = "OIL_RETURN_FAILED"
+    OVERSIZED_VOLUME_PENALTY = "OVERSIZED_VOLUME_PENALTY"
+    SOLVER_INFEASIBLE = "SOLVER_INFEASIBLE"
+
+
+@dataclass(frozen=True, slots=True)
+class NeighborPipeSummarySI:
+    step_direction: int
+    pipe: PipeSnapshotSI | None
+    is_series_boundary: bool
+    unit_friction_drop_pa_m: float | None = None
+    v_max_nominal_m_s: float | None = None
+    v_min_part_load_m_s: float | None = None
+    delta_t_sat_k: float | None = None
+    internal_volume_m3: float | None = None
+    rejection_codes: tuple[NeighborRejectionCode, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class NeighborComparisonSI:
+    reference_pipe: PipeSnapshotSI
+    reference_internal_volume_m3: float
+    smaller: NeighborPipeSummarySI
+    larger: NeighborPipeSummarySI
+
+
 @dataclass(frozen=True, slots=True)
 class PipeSizingResultSI:
     status: SizingStatus
@@ -112,6 +145,7 @@ class PipeSizingResultSI:
     double_riser: DoubleRiserRecommendationSI | None
     evaluations: tuple[PipeCandidateEvaluationSI, ...]
     issues: tuple[ValidationIssue, ...] = ()
+    neighbor_comparison: NeighborComparisonSI | None = None
 
 
 def _require_finite(value: object, name: str) -> float:
@@ -501,6 +535,136 @@ def _select_double_riser(
     return None
 
 
+def _classify_neighbor_evaluation(
+    *,
+    step_direction: int,
+    ev: PipeCandidateEvaluationSI | None,
+    reference_pipe: PipeSnapshotSI,
+    reference_is_feasible: bool,
+    length_m: float,
+) -> NeighborPipeSummarySI:
+    if ev is None:
+        return NeighborPipeSummarySI(
+            step_direction=step_direction,
+            pipe=None,
+            is_series_boundary=True,
+            rejection_codes=(NeighborRejectionCode.SERIES_BOUNDARY,),
+        )
+
+    codes: list[NeighborRejectionCode] = []
+
+    def _add(code: NeighborRejectionCode) -> None:
+        if code not in codes:
+            codes.append(code)
+
+    reasons = ev.rejection_reasons
+    diag = ev.diagnostics
+    run_res = ev.run_result
+
+    if "PRESSURE_LIMIT_EXCEEDED" in reasons:
+        _add(NeighborRejectionCode.MAX_PRESSURE_EXCEEDED)
+
+    if "ACOUSTIC_CHOKING" in reasons or (
+        diag is not None and not diag.velocity_oil_diag.is_max_velocity_ok
+    ):
+        _add(NeighborRejectionCode.MAX_VELOCITY_EXCEEDED)
+
+    if any(
+        code in reasons
+        for code in (
+            "MAX_DELTA_P_FRICTION_EXCEEDED",
+            "MAX_UNIT_FRICTION_DROP_EXCEEDED",
+            "PRESSURE_CHOKING",
+        )
+    ) or (diag is not None and not diag.saturation_diag.is_delta_t_sat_ok):
+        _add(NeighborRejectionCode.PRESSURE_DROP_BUDGET_EXCEEDED)
+
+    if "FLASH_GAS_ERROR" in reasons or (
+        diag is not None
+        and (diag.saturation_diag.has_flash_gas or not diag.saturation_diag.is_subcooling_ok)
+    ):
+        _add(NeighborRejectionCode.FLASH_GAS_OR_LOW_SUBCOOLING)
+
+    if diag is not None and (
+        not diag.velocity_oil_diag.is_oil_return_nominal_ok
+        or not diag.velocity_oil_diag.is_oil_return_part_load_ok
+    ):
+        _add(NeighborRejectionCode.OIL_RETURN_FAILED)
+
+    if "SOLVER_ERROR" in reasons:
+        _add(NeighborRejectionCode.SOLVER_INFEASIBLE)
+
+    if (
+        not codes
+        and step_direction == 1
+        and (reference_is_feasible or ev.pipe.inner_diameter_m > reference_pipe.inner_diameter_m)
+    ):
+        _add(NeighborRejectionCode.OVERSIZED_VOLUME_PENALTY)
+
+    return NeighborPipeSummarySI(
+        step_direction=step_direction,
+        pipe=ev.pipe,
+        is_series_boundary=False,
+        unit_friction_drop_pa_m=(
+            run_res.unit_friction_drop_pa_m if run_res is not None else None
+        ),
+        v_max_nominal_m_s=run_res.v_max_m_s if run_res is not None else None,
+        v_min_part_load_m_s=(
+            diag.velocity_oil_diag.v_min_part_load_m_s if diag is not None else None
+        ),
+        delta_t_sat_k=diag.saturation_diag.delta_t_sat_tot_k if diag is not None else None,
+        internal_volume_m3=ev.pipe.unit_volume_m3_per_m * length_m,
+        rejection_codes=tuple(codes),
+    )
+
+
+def build_neighbor_comparison_si(
+    *,
+    reference_pipe: PipeSnapshotSI,
+    reference_is_feasible: bool,
+    evaluations: Sequence[PipeCandidateEvaluationSI],
+    request: PipeSizingInputSI,
+) -> NeighborComparisonSI:
+    same_material = [
+        ev for ev in evaluations if ev.pipe.material_id == reference_pipe.material_id
+    ]
+    pool = same_material if same_material else list(evaluations)
+    ordered = sorted(
+        pool,
+        key=lambda ev: (ev.pipe.inner_diameter_m, ev.pipe.max_pressure_pa, ev.pipe.pipe_id),
+    )
+
+    ref_d = reference_pipe.inner_diameter_m
+    smaller_ev: PipeCandidateEvaluationSI | None = None
+    larger_ev: PipeCandidateEvaluationSI | None = None
+    for ev in ordered:
+        if ev.pipe.inner_diameter_m < ref_d - 1e-9:
+            smaller_ev = ev
+        elif ev.pipe.inner_diameter_m > ref_d + 1e-9 and larger_ev is None:
+            larger_ev = ev
+
+    smaller = _classify_neighbor_evaluation(
+        step_direction=-1,
+        ev=smaller_ev,
+        reference_pipe=reference_pipe,
+        reference_is_feasible=reference_is_feasible,
+        length_m=request.length_m,
+    )
+    larger = _classify_neighbor_evaluation(
+        step_direction=1,
+        ev=larger_ev,
+        reference_pipe=reference_pipe,
+        reference_is_feasible=reference_is_feasible,
+        length_m=request.length_m,
+    )
+    return NeighborComparisonSI(
+        reference_pipe=reference_pipe,
+        reference_internal_volume_m3=reference_pipe.unit_volume_m3_per_m * request.length_m,
+        smaller=smaller,
+        larger=larger,
+    )
+
+
 def select_pipe_from_series_si(request: PipeSizingInputSI) -> PipeSizingResultSI:
     _validate_request(request, require_candidates=True)
 
@@ -537,6 +701,12 @@ def select_pipe_from_series_si(request: PipeSizingInputSI) -> PipeSizingResultSI
 
     for ev in evaluations:
         if ev.is_feasible:
+            neighbor_cmp = build_neighbor_comparison_si(
+                reference_pipe=ev.pipe,
+                reference_is_feasible=True,
+                evaluations=evaluations,
+                request=request,
+            )
             return PipeSizingResultSI(
                 status=SizingStatus.SINGLE_PIPE_SELECTED,
                 zone=request.zone,
@@ -546,6 +716,7 @@ def select_pipe_from_series_si(request: PipeSizingInputSI) -> PipeSizingResultSI
                 double_riser=None,
                 evaluations=evaluations,
                 issues=(),
+                neighbor_comparison=neighbor_cmp,
             )
 
     issues: list[ValidationIssue] = []
@@ -576,6 +747,12 @@ def select_pipe_from_series_si(request: PipeSizingInputSI) -> PipeSizingResultSI
             pressure_ok_pipes=pressure_ok_pipes,
         )
         if recommendation is not None:
+            neighbor_cmp = build_neighbor_comparison_si(
+                reference_pipe=recommendation.auxiliary_riser,
+                reference_is_feasible=False,
+                evaluations=evaluations,
+                request=request,
+            )
             return PipeSizingResultSI(
                 status=SizingStatus.DOUBLE_RISER_RECOMMENDED,
                 zone=request.zone,
@@ -585,6 +762,7 @@ def select_pipe_from_series_si(request: PipeSizingInputSI) -> PipeSizingResultSI
                 double_riser=recommendation,
                 evaluations=evaluations,
                 issues=tuple(issues),
+                neighbor_comparison=neighbor_cmp,
             )
 
     issues.append(
