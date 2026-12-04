@@ -9,7 +9,7 @@
   - **Miekka wskazowka rozmiaru pliku:** orientacyjnie ~200-400 linii kodu (bez sztucznego dzielenia spojnych modulow; twardy limit dotyczy wylacznie `ruff E501 <= 100`).
   - **Headless-First + SI:** cala fizyka, hydraulika, auto-dobor, diagnostyka i eksporty danych w czystym Pythonie bez importow `tkinter`; zakaz odwrotnej zaleznosci `project/ -> ui/`.
   - **Dyscyplina zakresu faz:** zakaz wciagania funkcji z Fazy 4 (izolacja, normy, BOM/OPEX, DXF, pelne krzywe TEV, doradca alarmowy, CO2/NH3) podczas realizacji Faz 2-3.
-  - **Minimalizm w kodzie + Tryb Telegraf:** zero docstringow w nowych `.py`/testach, zero komentarzy `#` w skryptach PowerShell, czysty ASCII w `.py`, konwencja ASCII-PL w UI, scalone wycinki startowe + transakcyjny `Stage-Patch`/`Commit-Patches`.
+  - **Minimalizm w kodzie + Tryb Telegraf:** zero docstringow w nowych `.py`/testach, zero komentarzy `#` w skryptach PowerShell, czysty ASCII w `.py`, konwencja ASCII-PL w UI, wycinki AST + transakcyjny `Stage-Patch`/`Commit-Patches`.
 
 ## 2. Srodowisko i bramka jakosci
 - **Repozytorium:** `crocens88/coolnet-py` (`main`, Trunk-Based Development).
@@ -43,7 +43,7 @@
 ## 5. Rejestr decyzji architektonicznych (ADR)
 - **ADR-A1..A4 (`v0.5`-`v0.8.0-alpha`):** architektura Headless-First + SI, schemat projektu z migracjami, rownolegla bramka `pytest-xdist` oraz auto-dobor sieci w czystym `core/`.
 - **ADR-RESET-01 & ADR-RESET-02 (`v0.9.0-clean`):** reset porzadkowy do 4 faz, zachowanie podkladu PDF/PNG z kalibracja i miarka oraz recznego `ambient_heat_w`, cicha migracja `v0..v2 -> v3`, powloka UI z 3 modulami.
-- **ADR-PROC-01:** Pakiet Startowy `Get-MergedSlices` + transakcyjny `Stage-Patch`/`Commit-Patches` z `ruff I001 --fix`.
+- **ADR-PROC-01:** Wycinki AST (`lineno..end_lineno`) + gotowe paczki `1x Ctrl+V` + transakcyjny `Stage-Patch`/`Commit-Patches` z `ruff I001 --fix`.
 - **ADR-CORE-01 (Zeszyt 11 / Faza 2):** (1) Sprzezenie stref `ciecz + ssanie + tloczenie` realizowane na poziomie ukladu ponad drzewiastymi strefami ze zredukowanym strumieniem ssania wg `simultaneity_factor`; (2) `R744` (CO2), `R717` (amoniak) i tryb transkrytyczny wylaczone z aktywnego projektowania/szablonow/presetow (zostaja pasywnie w bazie `thermo`) i przeniesione do Fazy 4.5+; (3) pelne rownowazenie Kv/autorytetu dla wody i glikoli oraz czysty punkt graniczny EXP na koncach cieczy DX; (4) rozbudowany doradca alarmowy przeniesiony do Fazy 4 (Faza 2 zachowuje lekki `ValidationIssue`); (5) zapis powiazan w schemacie projektu `v4` z cicha migracja `0..3 -> 4`.
 
 ## 6. Dokladny nastepny krok
