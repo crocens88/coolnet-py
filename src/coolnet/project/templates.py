@@ -35,7 +35,9 @@ from coolnet.project.element_params import (
 )
 from coolnet.project.models import (
     CanvasPoint2D,
+    CircuitEvaporatorLinkSI,
     CoolNetProjectSI,
+    CoupledCircuitSI,
     ProjectEdgeSI,
     ProjectNodeSI,
     ProjectZoneSI,
@@ -86,8 +88,8 @@ _FACTORY_TEMPLATES: tuple[ProjectTemplateInfo, ...] = (
     ),
     ProjectTemplateInfo(
         template_id=ProjectTemplateId.DX_THREE_ZONE_SYSTEM,
-        title="DX Three-Zone System (R134a)",
-        description="Complete R134a suction, discharge, and liquid reference system.",
+        title="DX Three-Zone System (R448A)",
+        description="Coupled R448A suction, discharge, and liquid reference system.",
         zone_count=3,
     ),
     ProjectTemplateInfo(
@@ -145,7 +147,11 @@ def _select_elbow_snapshot(repo: CatalogRepository) -> FittingSnapshotSI:
     return repo.snapshot_fitting(fittings[0].fitting_id)
 
 
-def _dx_evaporator_card_si(cooling_capacity_w: float) -> NodeEngineeringParamsSI:
+def _dx_evaporator_card_si(
+    cooling_capacity_w: float,
+    *,
+    evaporator_key: str | None = None,
+) -> NodeEngineeringParamsSI:
     return NodeEngineeringParamsSI(
         device_kind=NodeDeviceKind.EVAPORATOR,
         evaporator=EvaporatorParamsSI(
@@ -154,6 +160,7 @@ def _dx_evaporator_card_si(cooling_capacity_w: float) -> NodeEngineeringParamsSI
             t_evap_sat_k=268.15,
             useful_superheat_k=8.0,
             min_load_fraction=0.5,
+            evaporator_key=evaporator_key,
         ),
     )
 
@@ -165,8 +172,15 @@ def _dx_zone_engineering_si() -> ZoneEngineeringParamsSI:
     )
 
 
-def _build_dx_suction_zone(repo: CatalogRepository) -> ProjectZoneSI:
-    """Build reference R134a converging suction zone."""
+def _build_dx_suction_zone(
+    repo: CatalogRepository,
+    *,
+    fluid_name: str = "R134a",
+    root_pressure_pa: float = 250_000.0,
+    evap1_flow_kg_s: float = 0.045,
+    evap2_flow_kg_s: float = 0.035,
+    set_evaporator_keys: bool = False,
+) -> ProjectZoneSI:
     elbow = _select_elbow_snapshot(repo)
     pipe_s1 = _select_pipe_snapshot(repo, MAT_CU_DHP, 0.020)
     pipe_s2 = _select_pipe_snapshot(repo, MAT_CU_DHP, 0.018)
@@ -178,14 +192,20 @@ def _build_dx_suction_zone(repo: CatalogRepository) -> ProjectZoneSI:
             role=NodeRole.SOURCE,
             elevation_m=0.0,
             canvas_pos=CanvasPoint2D(80.0, 100.0),
-            engineering=_dx_evaporator_card_si(7_000.0),
+            engineering=_dx_evaporator_card_si(
+                7_000.0,
+                evaporator_key="EVAP-1" if set_evaporator_keys else None,
+            ),
         ),
         ProjectNodeSI(
             node_id="EVAP-2",
             role=NodeRole.SOURCE,
             elevation_m=0.0,
             canvas_pos=CanvasPoint2D(80.0, 260.0),
-            engineering=_dx_evaporator_card_si(5_500.0),
+            engineering=_dx_evaporator_card_si(
+                5_500.0,
+                evaporator_key="EVAP-2" if set_evaporator_keys else None,
+            ),
         ),
         ProjectNodeSI(
             node_id="TEE-1",
@@ -208,6 +228,7 @@ def _build_dx_suction_zone(repo: CatalogRepository) -> ProjectZoneSI:
                     suction_t_sat_k=268.15,
                     suction_superheat_k=8.0,
                     discharge_t_sat_k=313.15,
+                    isentropic_efficiency=0.70,
                     min_capacity_fraction=0.5,
                 ),
             ),
@@ -243,10 +264,10 @@ def _build_dx_suction_zone(repo: CatalogRepository) -> ProjectZoneSI:
     )
     calc_config = ZoneCalculationConfigSI(
         pressure_mode=NetworkPressureMode.CONVERGING_KNOWN_ROOT,
-        root_pressure_pa=250_000.0,
+        root_pressure_pa=root_pressure_pa,
         leaf_flows=(
-            LeafFlowBoundarySI("EVAP-1", 0.045, 0.5),
-            LeafFlowBoundarySI("EVAP-2", 0.035, 0.5),
+            LeafFlowBoundarySI("EVAP-1", evap1_flow_kg_s, 0.5),
+            LeafFlowBoundarySI("EVAP-2", evap2_flow_kg_s, 0.5),
         ),
         leaf_thermal_specs=(
             LeafThermalBoundarySI("EVAP-1", ThermalBoundarySpecSI(superheat_k=8.0)),
@@ -257,9 +278,9 @@ def _build_dx_suction_zone(repo: CatalogRepository) -> ProjectZoneSI:
     )
     return ProjectZoneSI(
         zone_id="Z-SUCTION",
-        name="DX Suction Line (R134a)",
+        name=f"DX Suction Line ({fluid_name})",
         zone_type=PipelineZone.SUCTION,
-        fluid_name="R134a",
+        fluid_name=fluid_name,
         archetype_hint=TreeArchetype.CONVERGING,
         nodes=nodes,
         edges=edges,
@@ -268,8 +289,15 @@ def _build_dx_suction_zone(repo: CatalogRepository) -> ProjectZoneSI:
     )
 
 
-def _build_dx_discharge_zone(repo: CatalogRepository) -> ProjectZoneSI:
-    """Build reference R134a diverging discharge zone."""
+def _build_dx_discharge_zone(
+    repo: CatalogRepository,
+    *,
+    fluid_name: str = "R448A",
+    root_pressure_pa: float = 1_920_000.0,
+    root_superheat_k: float = 25.0,
+    cond_flow_kg_s: float = 0.075,
+    heat_rejection_w: float = 16_500.0,
+) -> ProjectZoneSI:
     elbow = _select_elbow_snapshot(repo)
     pipe_d1 = _select_pipe_snapshot(repo, MAT_CU_DHP, 0.020)
 
@@ -285,6 +313,7 @@ def _build_dx_discharge_zone(repo: CatalogRepository) -> ProjectZoneSI:
                     suction_t_sat_k=268.15,
                     suction_superheat_k=8.0,
                     discharge_t_sat_k=313.15,
+                    isentropic_efficiency=0.70,
                     min_capacity_fraction=0.5,
                 ),
             ),
@@ -299,7 +328,7 @@ def _build_dx_discharge_zone(repo: CatalogRepository) -> ProjectZoneSI:
                 condenser=CondenserParamsSI(
                     t_cond_sat_k=313.15,
                     subcooling_k=6.0,
-                    heat_rejection_w=16_000.0,
+                    heat_rejection_w=heat_rejection_w,
                 ),
             ),
         ),
@@ -316,17 +345,17 @@ def _build_dx_discharge_zone(repo: CatalogRepository) -> ProjectZoneSI:
     )
     calc_config = ZoneCalculationConfigSI(
         pressure_mode=NetworkPressureMode.DIVERGING_KNOWN_ROOT,
-        root_pressure_pa=1_150_000.0,
-        root_thermal=ThermalBoundarySpecSI(superheat_k=30.0),
-        leaf_flows=(LeafFlowBoundarySI("COND-1", 0.080, 0.5),),
+        root_pressure_pa=root_pressure_pa,
+        root_thermal=ThermalBoundarySpecSI(superheat_k=root_superheat_k),
+        leaf_flows=(LeafFlowBoundarySI("COND-1", cond_flow_kg_s, 0.5),),
         part_load_mode=PartLoadMode.PROPORTIONAL,
         zone_min_load_fraction=0.5,
     )
     return ProjectZoneSI(
         zone_id="Z-DISCHARGE",
-        name="DX Discharge Line (R134a)",
+        name=f"DX Discharge Line ({fluid_name})",
         zone_type=PipelineZone.DISCHARGE,
-        fluid_name="R134a",
+        fluid_name=fluid_name,
         archetype_hint=TreeArchetype.DIVERGING,
         nodes=nodes,
         edges=edges,
@@ -335,8 +364,15 @@ def _build_dx_discharge_zone(repo: CatalogRepository) -> ProjectZoneSI:
     )
 
 
-def _build_dx_liquid_zone(repo: CatalogRepository) -> ProjectZoneSI:
-    """Build reference R134a diverging liquid zone."""
+def _build_dx_liquid_zone(
+    repo: CatalogRepository,
+    *,
+    fluid_name: str = "R134a",
+    root_pressure_pa: float = 1_100_000.0,
+    txv1_flow_kg_s: float = 0.045,
+    txv2_flow_kg_s: float = 0.035,
+    set_evaporator_keys: bool = False,
+) -> ProjectZoneSI:
     elbow = _select_elbow_snapshot(repo)
     pipe_lm = _select_pipe_snapshot(repo, MAT_CU_DHP, 0.014)
     pipe_l1 = _select_pipe_snapshot(repo, MAT_CU_DHP, 0.010)
@@ -371,14 +407,20 @@ def _build_dx_liquid_zone(repo: CatalogRepository) -> ProjectZoneSI:
             role=NodeRole.SINK,
             elevation_m=2.0,
             canvas_pos=CanvasPoint2D(500.0, 100.0),
-            engineering=_dx_evaporator_card_si(7_000.0),
+            engineering=_dx_evaporator_card_si(
+                7_000.0,
+                evaporator_key="EVAP-1" if set_evaporator_keys else None,
+            ),
         ),
         ProjectNodeSI(
             node_id="TXV-2",
             role=NodeRole.SINK,
             elevation_m=2.0,
             canvas_pos=CanvasPoint2D(500.0, 260.0),
-            engineering=_dx_evaporator_card_si(5_500.0),
+            engineering=_dx_evaporator_card_si(
+                5_500.0,
+                evaporator_key="EVAP-2" if set_evaporator_keys else None,
+            ),
         ),
     )
     edges = (
@@ -411,20 +453,20 @@ def _build_dx_liquid_zone(repo: CatalogRepository) -> ProjectZoneSI:
     )
     calc_config = ZoneCalculationConfigSI(
         pressure_mode=NetworkPressureMode.DIVERGING_KNOWN_ROOT,
-        root_pressure_pa=1_100_000.0,
+        root_pressure_pa=root_pressure_pa,
         root_thermal=ThermalBoundarySpecSI(subcooling_k=6.0),
         leaf_flows=(
-            LeafFlowBoundarySI("TXV-1", 0.045, 0.5),
-            LeafFlowBoundarySI("TXV-2", 0.035, 0.5),
+            LeafFlowBoundarySI("TXV-1", txv1_flow_kg_s, 0.5),
+            LeafFlowBoundarySI("TXV-2", txv2_flow_kg_s, 0.5),
         ),
         part_load_mode=PartLoadMode.PROPORTIONAL,
         zone_min_load_fraction=0.5,
     )
     return ProjectZoneSI(
         zone_id="Z-LIQUID",
-        name="DX Liquid Line (R134a)",
+        name=f"DX Liquid Line ({fluid_name})",
         zone_type=PipelineZone.LIQUID,
-        fluid_name="R134a",
+        fluid_name=fluid_name,
         archetype_hint=TreeArchetype.DIVERGING,
         nodes=nodes,
         edges=edges,
@@ -579,22 +621,58 @@ def create_project_from_template_si(
         return base_project
 
     active_repo = repo if repo is not None else CatalogRepository()
+    circuits: tuple[CoupledCircuitSI, ...] = ()
     if resolved_id is ProjectTemplateId.DX_SUCTION_BRANCHED:
         zones = (_build_dx_suction_zone(active_repo),)
     elif resolved_id is ProjectTemplateId.DX_LIQUID_BRANCHED:
         zones = (_build_dx_liquid_zone(active_repo),)
     elif resolved_id is ProjectTemplateId.DX_THREE_ZONE_SYSTEM:
         zones = (
-            _build_dx_suction_zone(active_repo),
-            _build_dx_discharge_zone(active_repo),
-            _build_dx_liquid_zone(active_repo),
+            _build_dx_suction_zone(
+                active_repo,
+                fluid_name="R448A",
+                root_pressure_pa=395_000.0,
+                evap1_flow_kg_s=0.042,
+                evap2_flow_kg_s=0.033,
+                set_evaporator_keys=True,
+            ),
+            _build_dx_discharge_zone(
+                active_repo,
+                fluid_name="R448A",
+                root_pressure_pa=1_920_000.0,
+                root_superheat_k=25.0,
+                cond_flow_kg_s=0.075,
+                heat_rejection_w=16_500.0,
+            ),
+            _build_dx_liquid_zone(
+                active_repo,
+                fluid_name="R448A",
+                root_pressure_pa=1_880_000.0,
+                txv1_flow_kg_s=0.042,
+                txv2_flow_kg_s=0.033,
+                set_evaporator_keys=True,
+            ),
+        )
+        circuits = (
+            CoupledCircuitSI(
+                circuit_id="CIRC-DX-1",
+                name="DX Coupled Circuit (R448A)",
+                fluid_name="R448A",
+                liquid_zone_id="Z-LIQUID",
+                suction_zone_id="Z-SUCTION",
+                discharge_zone_id="Z-DISCHARGE",
+                evaporator_links=(
+                    CircuitEvaporatorLinkSI("EVAP-1", "TXV-1", "EVAP-1"),
+                    CircuitEvaporatorLinkSI("EVAP-2", "TXV-2", "EVAP-2"),
+                ),
+            ),
         )
     elif resolved_id is ProjectTemplateId.GLYCOL_SECONDARY_BRANCHED:
         zones = (_build_glycol_secondary_zone(active_repo),)
     else:
         raise ValueError(f"Unhandled project template_id: {resolved_id!r}.")
 
-    return replace(base_project, zones=zones)
+    return replace(base_project, zones=zones, circuits=circuits)
 
 
 def export_project_as_template_si(

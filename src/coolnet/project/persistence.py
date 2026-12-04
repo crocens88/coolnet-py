@@ -52,7 +52,9 @@ from coolnet.project.models import (
     PROJECT_FORMAT_ID,
     PROJECT_SCHEMA_VERSION,
     CanvasPoint2D,
+    CircuitEvaporatorLinkSI,
     CoolNetProjectSI,
+    CoupledCircuitSI,
     DisplayPreferencesSI,
     ProjectEdgeSI,
     ProjectMetadataSI,
@@ -1240,6 +1242,101 @@ def _zone_from_dict(raw: Any, field_path: str) -> ProjectZoneSI:
         raise ProjectPersistenceError(str(exc), field_path=field_path) from exc
 
 
+def _evaporator_link_to_dict(link: CircuitEvaporatorLinkSI) -> dict[str, Any]:
+    return {
+        "evaporator_key": link.evaporator_key,
+        "liquid_node_id": link.liquid_node_id,
+        "suction_node_id": link.suction_node_id,
+    }
+
+
+def _evaporator_link_from_dict(raw: Any, field_path: str) -> CircuitEvaporatorLinkSI:
+    mapping = _require_mapping(raw, field_path)
+    evaporator_key = _require_str(
+        _require_key(mapping, "evaporator_key", field_path),
+        f"{field_path}.evaporator_key",
+    )
+    liquid_node_id = _require_str(
+        _require_key(mapping, "liquid_node_id", field_path),
+        f"{field_path}.liquid_node_id",
+    )
+    suction_node_id = _require_str(
+        _require_key(mapping, "suction_node_id", field_path),
+        f"{field_path}.suction_node_id",
+    )
+    try:
+        return CircuitEvaporatorLinkSI(
+            evaporator_key=evaporator_key,
+            liquid_node_id=liquid_node_id,
+            suction_node_id=suction_node_id,
+        )
+    except (ProjectModelError, TypeError, ValueError) as exc:
+        raise ProjectPersistenceError(str(exc), field_path=field_path) from exc
+
+
+def _circuit_to_dict(circuit: CoupledCircuitSI) -> dict[str, Any]:
+    return {
+        "circuit_id": circuit.circuit_id,
+        "name": circuit.name,
+        "fluid_name": circuit.fluid_name,
+        "liquid_zone_id": circuit.liquid_zone_id,
+        "suction_zone_id": circuit.suction_zone_id,
+        "discharge_zone_id": circuit.discharge_zone_id,
+        "evaporator_links": [
+            _evaporator_link_to_dict(link) for link in circuit.evaporator_links
+        ],
+    }
+
+
+def _circuit_from_dict(raw: Any, field_path: str) -> CoupledCircuitSI:
+    mapping = _require_mapping(raw, field_path)
+    circuit_id = _require_str(
+        _require_key(mapping, "circuit_id", field_path),
+        f"{field_path}.circuit_id",
+    )
+    name = _require_str(
+        _require_key(mapping, "name", field_path),
+        f"{field_path}.name",
+    )
+    fluid_name = _require_str(
+        _require_key(mapping, "fluid_name", field_path),
+        f"{field_path}.fluid_name",
+    )
+    liquid_zone_id = _optional_str(
+        mapping.get("liquid_zone_id"),
+        f"{field_path}.liquid_zone_id",
+    )
+    suction_zone_id = _optional_str(
+        mapping.get("suction_zone_id"),
+        f"{field_path}.suction_zone_id",
+    )
+    discharge_zone_id = _optional_str(
+        mapping.get("discharge_zone_id"),
+        f"{field_path}.discharge_zone_id",
+    )
+    raw_links = (
+        _require_sequence(mapping["evaporator_links"], f"{field_path}.evaporator_links")
+        if "evaporator_links" in mapping
+        else []
+    )
+    evaporator_links = tuple(
+        _evaporator_link_from_dict(item, f"{field_path}.evaporator_links[{l_idx}]")
+        for l_idx, item in enumerate(raw_links)
+    )
+    try:
+        return CoupledCircuitSI(
+            circuit_id=circuit_id,
+            name=name,
+            fluid_name=fluid_name,
+            liquid_zone_id=liquid_zone_id,
+            suction_zone_id=suction_zone_id,
+            discharge_zone_id=discharge_zone_id,
+            evaporator_links=evaporator_links,
+        )
+    except (ProjectModelError, TypeError, ValueError) as exc:
+        raise ProjectPersistenceError(str(exc), field_path=field_path) from exc
+
+
 def _migrate_v0_to_v1(data: dict[str, Any]) -> dict[str, Any]:
     if "preferences" not in data:
         data["preferences"] = _display_preferences_to_dict(DisplayPreferencesSI())
@@ -1307,6 +1404,13 @@ def _migrate_v2_to_v3(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _migrate_v3_to_v4(data: dict[str, Any]) -> dict[str, Any]:
+    if "circuits" not in data or data["circuits"] is None:
+        data["circuits"] = []
+    data["schema_version"] = 4
+    return data
+
+
 def migrate_project_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Validate header fields and migrate a project payload to the current schema version."""
     mapping = _require_mapping(payload, "$")
@@ -1335,6 +1439,9 @@ def migrate_project_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         elif current_version == 2:
             migrated = _migrate_v2_to_v3(migrated)
             current_version = 3
+        elif current_version == 3:
+            migrated = _migrate_v3_to_v4(migrated)
+            current_version = 4
         else:
             raise UnsupportedSchemaVersionError(
                 f"No migration handler registered for schema_version {current_version}.",
@@ -1379,6 +1486,7 @@ def project_to_dict(project: CoolNetProjectSI) -> dict[str, Any]:
             "metadata": _metadata_to_dict(project.metadata),
             "preferences": _display_preferences_to_dict(project.preferences),
             "zones": [_zone_to_dict(zone) for zone in project.zones],
+            "circuits": [_circuit_to_dict(circuit) for circuit in project.circuits],
         }
     except (CatalogError, KeyError, ProjectModelError, TypeError, ValueError) as exc:
         raise ProjectPersistenceError(
@@ -1406,11 +1514,21 @@ def project_from_dict(payload: Mapping[str, Any]) -> CoolNetProjectSI:
         _zone_from_dict(item, f"zones[{idx}]")
         for idx, item in enumerate(raw_zones)
     )
+    raw_circuits = (
+        _require_sequence(migrated["circuits"], "circuits")
+        if "circuits" in migrated
+        else []
+    )
+    circuits = tuple(
+        _circuit_from_dict(item, f"circuits[{idx}]")
+        for idx, item in enumerate(raw_circuits)
+    )
     try:
         return CoolNetProjectSI(
             metadata=metadata,
             preferences=preferences,
             zones=zones,
+            circuits=circuits,
         )
     except (ProjectModelError, TypeError, ValueError) as exc:
         raise ProjectPersistenceError(str(exc), field_path="$") from exc

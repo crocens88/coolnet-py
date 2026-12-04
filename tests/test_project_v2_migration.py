@@ -182,7 +182,7 @@ def test_element_params_resolvers_with_zeotropic_mixtures(fluid: str) -> None:
 
 
 def test_schema_v2_migration_from_v0_and_v1_and_full_roundtrip() -> None:
-    assert PROJECT_SCHEMA_VERSION == 3
+    assert PROJECT_SCHEMA_VERSION == 4
 
     z_eng = ZoneEngineeringParamsSI(
         simultaneity_factor=0.80,
@@ -298,7 +298,7 @@ def test_schema_v2_migration_from_v0_and_v1_and_full_roundtrip() -> None:
     v1_snap = copy.deepcopy(v1_payload)
     migrated_v1 = migrate_project_payload(v1_payload)
     assert v1_payload == v1_snap
-    assert migrated_v1["schema_version"] == 3
+    assert migrated_v1["schema_version"] == 4
     assert migrated_v1["zones"][0]["engineering"] is None
     assert all(nd["engineering"] is None for nd in migrated_v1["zones"][0]["nodes"])
     assert all(ed["engineering"] is None for ed in migrated_v1["zones"][0]["edges"])
@@ -313,7 +313,7 @@ def test_schema_v2_migration_from_v0_and_v1_and_full_roundtrip() -> None:
     for ed in v0_payload["zones"][0]["edges"]:
         ed.pop("waypoints", None)
     migrated_v0 = migrate_project_payload(v0_payload)
-    assert migrated_v0["schema_version"] == 3
+    assert migrated_v0["schema_version"] == 4
     assert migrated_v0["zones"][0]["engineering"] is None
     loaded_v0 = project_from_dict(v0_payload)
     assert loaded_v0.zones[0].engineering is None
@@ -343,7 +343,7 @@ def test_schema_v2_migration_from_v0_and_v1_and_full_roundtrip() -> None:
     v2_snap = copy.deepcopy(v2_payload)
     migrated_v2 = migrate_project_payload(v2_payload)
     assert v2_payload == v2_snap
-    assert migrated_v2["schema_version"] == 3
+    assert migrated_v2["schema_version"] == 4
     z_eng_m = migrated_v2["zones"][0]["engineering"]
     assert "ambient_temp_k" not in z_eng_m
     assert "access_category" not in z_eng_m

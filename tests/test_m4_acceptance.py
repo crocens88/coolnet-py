@@ -30,6 +30,7 @@ from coolnet.core.network_balance import LeafFlowBoundarySI
 from coolnet.core.network_solver import LeafThermalBoundarySI, ThermalBoundarySpecSI
 from coolnet.core.network_topology import NodeRole
 from coolnet.project import (
+    CircuitEvaporatorLinkSI,
     CoolNetProjectSI,
     DisplayPreferencesSI,
     ProjectEdgeSI,
@@ -50,6 +51,7 @@ from coolnet.project import (
     replace_project_zone,
     save_autosave_file,
     save_project_file,
+    upsert_project_circuit,
     upsert_zone_edge,
     upsert_zone_node,
 )
@@ -195,6 +197,19 @@ def test_scenario_b_full_project_lifecycle_history_autosave_and_roundtrip(
                 history.current, rebuilt_zone, now_utc="2026-03-01T08:06:00Z"
             ),
             "Dodanie nowej galezi EVAP-3",
+        )
+        updated_circuit = replace(
+            history.current.get_circuit("CIRC-DX-1"),
+            evaporator_links=(
+                CircuitEvaporatorLinkSI("EVAP-1", "TXV-1", "EVAP-1"),
+                CircuitEvaporatorLinkSI("EVAP-2", "TXV-2", "EVAP-3"),
+            ),
+        )
+        history.commit_state(
+            upsert_project_circuit(
+                history.current, updated_circuit, now_utc="2026-03-01T08:07:00Z"
+            ),
+            "Aktualizacja powiazania parownika EVAP-2 -> EVAP-3",
         )
 
     assert len(history.undo_entries) == 1

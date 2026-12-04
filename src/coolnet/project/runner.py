@@ -1,6 +1,6 @@
 """Level-B readiness validation and calculation bridge for CoolNet projects (SI units)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -28,6 +28,7 @@ from coolnet.core.network_sizing import (
     size_zone_network_si,
 )
 from coolnet.core.network_solver import (
+    LeafPressureLimitSI,
     LeafThermalBoundarySI,
     NetworkPressureMode,
     NetworkSolverError,
@@ -60,6 +61,7 @@ from coolnet.core.secondary_fluids import SecondaryFluidError, secondary_fluid_s
 from coolnet.core.thermo import (
     SaturationReference,
     ThermoError,
+    saturation_from_temperature_si,
     state_from_ph_si,
 )
 from coolnet.core.two_phase import (
@@ -74,9 +76,24 @@ from coolnet.core.validation import (
     ValidationIssue,
     ValidationSeverity,
 )
+from coolnet.core.valve_sizing import (
+    ExpansionBoundaryLeafInputSI,
+    LiquidExpansionBoundaryResultSI,
+    SecondaryBalancingResultSI,
+    ValveSizingError,
+    evaluate_liquid_expansion_boundaries_si,
+    evaluate_secondary_balancing_si,
+)
+from coolnet.project.circuit_runner import (
+    CircuitRunStatus,
+    CoupledCircuitReportSI,
+    CoupledZoneBundleSI,
+    evaluate_coupled_circuit_si,
+)
 from coolnet.project.element_params import (
     EdgeEngineeringParamsSI,
     ElementParamsError,
+    EvaporatorCapacityMode,
     NodeDeviceKind,
     RiserConfigurationMode,
     ZoneEngineeringParamsSI,
@@ -84,7 +101,12 @@ from coolnet.project.element_params import (
     resolve_evaporator_flow_si,
     resolve_valve_node_zeta_si,
 )
-from coolnet.project.models import CoolNetProjectSI, ProjectNodeSI, ProjectZoneSI
+from coolnet.project.models import (
+    CoolNetProjectSI,
+    ProjectNodeSI,
+    ProjectZoneSI,
+    replace_project_zone,
+)
 
 _KNOWN_ROOT_PRESSURE_MODES = (
     NetworkPressureMode.DIVERGING_KNOWN_ROOT,
@@ -117,6 +139,8 @@ class ZoneCalculationReportSI:
     diagnostics: ZoneNetworkDiagnosticsResultSI | None = None
     issues: tuple[ValidationIssue, ...] = ()
     error_message: str | None = None
+    secondary_balancing: SecondaryBalancingResultSI | None = None
+    liquid_expansion: LiquidExpansionBoundaryResultSI | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +155,7 @@ class ProjectCalculationReportSI:
     failed_count: int
     is_all_solved: bool
     is_all_diagnostics_ok: bool
+    circuit_reports: tuple[CoupledCircuitReportSI, ...] = ()
 
     def get_zone_report(self, zone_id: str) -> ZoneCalculationReportSI:
         """Return calculation report for the specified zone_id or raise KeyError."""
@@ -138,6 +163,22 @@ class ProjectCalculationReportSI:
             if report.zone_id == zone_id:
                 return report
         raise KeyError(f"Zone report not found for zone_id={zone_id!r}.")
+
+    def get_circuit_report(self, circuit_id: str) -> CoupledCircuitReportSI:
+        """Return calculation report for the specified circuit_id or raise KeyError."""
+        for report in self.circuit_reports:
+            if report.circuit_id == circuit_id:
+                return report
+        raise KeyError(f"Circuit report not found for circuit_id={circuit_id!r}.")
+
+
+@dataclass(frozen=True, slots=True)
+class CoupledCircuitSizingResultSI:
+    circuit_id: str
+    liquid_sizing: NetworkSizingResultSI | None
+    suction_sizing: NetworkSizingResultSI | None
+    discharge_sizing: NetworkSizingResultSI | None
+    circuit_report: CoupledCircuitReportSI
 
 
 def _deduplicate_issues(
@@ -900,6 +941,25 @@ def evaluate_project_zone_si(zone: ProjectZoneSI) -> ZoneCalculationReportSI:
             criteria=calc.criteria_override,
             zone_max_delta_t_sat_k=calc.zone_max_delta_t_sat_k,
         )
+        z_eng = zone.engineering if zone.engineering is not None else ZoneEngineeringParamsSI()
+        secondary_balancing: SecondaryBalancingResultSI | None = None
+        liquid_expansion: LiquidExpansionBoundaryResultSI | None = None
+        if zone.zone_type == PipelineZone.SECONDARY_FLUID:
+            secondary_balancing = evaluate_secondary_balancing_si(
+                network=validated,
+                solution=solution,
+                diagnostics=diagnostics,
+                source_available_dp_pa=z_eng.source_available_dp_pa,
+                min_valve_dp_pa=z_eng.min_balancing_valve_dp_pa,
+            )
+        elif zone.zone_type == PipelineZone.LIQUID and zone.fluid_name is not None:
+            liquid_expansion = _evaluate_independent_liquid_expansion(
+                zone=zone,
+                validated=validated,
+                solution=solution,
+                diagnostics=diagnostics,
+                z_eng=z_eng,
+            )
     except (NetworkBalanceError, InputValidationError) as exc:
         exc_issues = (
             tuple(exc.issues)
@@ -933,6 +993,7 @@ def evaluate_project_zone_si(zone: ProjectZoneSI) -> ZoneCalculationReportSI:
         SecondaryFluidError,
         HydraulicsError,
         RefrigerationDiagError,
+        ValveSizingError,
     ) as exc:
         failure_issue = ValidationIssue(
             field="zone",
@@ -956,6 +1017,8 @@ def evaluate_project_zone_si(zone: ProjectZoneSI) -> ZoneCalculationReportSI:
         validated.warnings,
         solution.warnings,
         diagnostics.issues,
+        secondary_balancing.issues if secondary_balancing is not None else (),
+        liquid_expansion.issues if liquid_expansion is not None else (),
     )
     return ZoneCalculationReportSI(
         zone_id=zone.zone_id,
@@ -967,19 +1030,181 @@ def evaluate_project_zone_si(zone: ProjectZoneSI) -> ZoneCalculationReportSI:
         diagnostics=diagnostics,
         issues=merged_issues,
         error_message=None,
+        secondary_balancing=secondary_balancing,
+        liquid_expansion=liquid_expansion,
+    )
+
+
+def _evaluate_independent_liquid_expansion(
+    *,
+    zone: ProjectZoneSI,
+    validated: ValidatedZoneNetworkSI,
+    solution: ZoneNetworkSolverResultSI,
+    diagnostics: ZoneNetworkDiagnosticsResultSI,
+    z_eng: ZoneEngineeringParamsSI,
+) -> LiquidExpansionBoundaryResultSI | None:
+    assert zone.fluid_name is not None
+    node_map = {n.node_id: n for n in zone.nodes}
+    sat_ref = (
+        zone.calculation.criteria_override.sat_reference
+        if (
+            zone.calculation.criteria_override is not None
+            and zone.calculation.criteria_override.sat_reference is not None
+        )
+        else SaturationReference.DEW
+    )
+    exp_specs: list[ExpansionBoundaryLeafInputSI] = []
+    has_active_leaf = False
+
+    for leaf_id in validated.leaf_node_ids:
+        is_active = solution.balance.get_node(leaf_id).is_active
+        if is_active:
+            has_active_leaf = True
+        p_node = node_map.get(leaf_id)
+        evap = (
+            p_node.engineering.evaporator
+            if (
+                p_node is not None
+                and p_node.engineering is not None
+                and p_node.engineering.device_kind == NodeDeviceKind.EVAPORATOR
+            )
+            else None
+        )
+        if evap is None or (evap.p_evap_pa is None and evap.t_evap_sat_k is None):
+            if is_active:
+                return None
+            continue
+        if evap.p_evap_pa is not None:
+            p_evap_pa = evap.p_evap_pa
+        else:
+            assert evap.t_evap_sat_k is not None
+            p_evap_pa = saturation_from_temperature_si(
+                zone.fluid_name, evap.t_evap_sat_k, sat_ref
+            ).p_sat_pa
+        q_cool = (
+            evap.cooling_capacity_w
+            if (
+                evap.is_enabled
+                and evap.capacity_mode == EvaporatorCapacityMode.COOLING_POWER
+            )
+            else None
+        )
+        dist_dp = evap.distributor_dp_pa
+        exp_specs.append(
+            ExpansionBoundaryLeafInputSI(
+                leaf_node_id=leaf_id,
+                p_evap_pa=p_evap_pa,
+                cooling_capacity_w=q_cool,
+                distributor_dp_pa=dist_dp,
+            )
+        )
+
+    if not exp_specs and not has_active_leaf:
+        return None
+
+    return evaluate_liquid_expansion_boundaries_si(
+        network=validated,
+        solution=solution,
+        diagnostics=diagnostics,
+        leaf_specs=exp_specs,
+        min_exp_dp_pa=z_eng.min_expansion_dp_pa,
+    )
+
+
+def _map_circuit_bundle_to_zone_report(
+    zone: ProjectZoneSI,
+    cr: CoupledCircuitReportSI,
+    bundle: CoupledZoneBundleSI | None,
+) -> ZoneCalculationReportSI:
+    if cr.status == CircuitRunStatus.SOLVED and bundle is not None:
+        merged_issues = _deduplicate_issues(
+            bundle.issues,
+            bundle.validated_network.warnings if bundle.validated_network is not None else (),
+            bundle.solution.warnings if bundle.solution is not None else (),
+            bundle.diagnostics.issues if bundle.diagnostics is not None else (),
+            bundle.liquid_expansion.issues if bundle.liquid_expansion is not None else (),
+        )
+        return ZoneCalculationReportSI(
+            zone_id=zone.zone_id,
+            zone_name=zone.name,
+            zone_type=zone.zone_type,
+            status=ZoneRunStatus.SOLVED,
+            validated_network=bundle.validated_network,
+            solution=bundle.solution,
+            diagnostics=bundle.diagnostics,
+            issues=merged_issues,
+            error_message=None,
+            liquid_expansion=bundle.liquid_expansion,
+        )
+
+    target_status = (
+        ZoneRunStatus.NOT_READY
+        if cr.status == CircuitRunStatus.NOT_READY
+        else ZoneRunStatus.FAILED
+    )
+    bundle_issues = bundle.issues if bundle is not None else ()
+    bundle_error = bundle.error_message if bundle is not None else None
+    return ZoneCalculationReportSI(
+        zone_id=zone.zone_id,
+        zone_name=zone.name,
+        zone_type=zone.zone_type,
+        status=target_status,
+        validated_network=bundle.validated_network if bundle is not None else None,
+        solution=bundle.solution if bundle is not None else None,
+        diagnostics=bundle.diagnostics if bundle is not None else None,
+        issues=bundle_issues or cr.issues,
+        error_message=bundle_error or cr.error_message,
+        liquid_expansion=bundle.liquid_expansion if bundle is not None else None,
     )
 
 
 def evaluate_project_si(project: CoolNetProjectSI) -> ProjectCalculationReportSI:
-    """Evaluate all zones in a project independently and aggregate summary counters."""
-    zone_reports = tuple(evaluate_project_zone_si(zone) for zone in project.zones)
+    """Evaluate coupled circuits and standalone zones, preserving project.zones order."""
+    zone_by_id = {zone.zone_id: zone for zone in project.zones}
+    coupled_zone_reports: dict[str, ZoneCalculationReportSI] = {}
+    circuit_reports_list: list[CoupledCircuitReportSI] = []
+
+    for circuit in project.circuits:
+        cr = evaluate_coupled_circuit_si(project, circuit)
+        circuit_reports_list.append(cr)
+        slot_pairs = (
+            (circuit.liquid_zone_id, cr.liquid_bundle),
+            (circuit.suction_zone_id, cr.suction_bundle),
+            (circuit.discharge_zone_id, cr.discharge_bundle),
+        )
+        for zid, bundle in slot_pairs:
+            if zid is not None and zid in zone_by_id:
+                coupled_zone_reports[zid] = _map_circuit_bundle_to_zone_report(
+                    zone_by_id[zid], cr, bundle
+                )
+
+    zone_reports = tuple(
+        coupled_zone_reports[zone.zone_id]
+        if zone.zone_id in coupled_zone_reports
+        else evaluate_project_zone_si(zone)
+        for zone in project.zones
+    )
+    circuit_reports = tuple(circuit_reports_list)
+
     solved_count = sum(1 for report in zone_reports if report.status == ZoneRunStatus.SOLVED)
     not_ready_count = sum(1 for report in zone_reports if report.status == ZoneRunStatus.NOT_READY)
     failed_count = sum(1 for report in zone_reports if report.status == ZoneRunStatus.FAILED)
     is_all_solved = not_ready_count == 0 and failed_count == 0
-    is_all_diagnostics_ok = is_all_solved and all(
-        report.diagnostics is not None and report.diagnostics.is_all_ok
-        for report in zone_reports
+    has_circuit_errors = any(
+        cr.status != CircuitRunStatus.SOLVED
+        or any(issue.severity == ValidationSeverity.ERROR for issue in cr.issues)
+        for cr in circuit_reports
+    )
+    is_all_diagnostics_ok = (
+        is_all_solved
+        and not has_circuit_errors
+        and all(
+            report.diagnostics is not None
+            and report.diagnostics.is_all_ok
+            and (report.secondary_balancing is None or report.secondary_balancing.is_all_ok)
+            and (report.liquid_expansion is None or report.liquid_expansion.is_all_ok)
+            for report in zone_reports
+        )
     )
     return ProjectCalculationReportSI(
         project_id=project.metadata.project_id,
@@ -990,7 +1215,51 @@ def evaluate_project_si(project: CoolNetProjectSI) -> ProjectCalculationReportSI
         failed_count=failed_count,
         is_all_solved=is_all_solved,
         is_all_diagnostics_ok=is_all_diagnostics_ok,
+        circuit_reports=circuit_reports,
     )
+
+
+def _apply_sizing_result_to_zone(
+    zone: ProjectZoneSI,
+    result: NetworkSizingResultSI,
+    locked_edge_ids: tuple[str, ...],
+) -> ProjectZoneSI:
+    pipe_by_id = result.pipe_by_edge_id()
+    double_riser_by_id = {plan.edge_id: plan for plan in result.double_risers}
+    locked_set = set(locked_edge_ids)
+
+    updated_edges = []
+    for edge in zone.edges:
+        if edge.edge_id in locked_set:
+            updated_edges.append(edge)
+            continue
+
+        selected_pipe = pipe_by_id.get(edge.edge_id, edge.pipe)
+        dr_plan = double_riser_by_id.get(edge.edge_id)
+        if dr_plan is not None:
+            base_eng = (
+                edge.engineering if edge.engineering is not None else EdgeEngineeringParamsSI()
+            )
+            new_eng = replace(
+                base_eng,
+                riser_mode=RiserConfigurationMode.DOUBLE_RISER,
+                auxiliary_riser_pipe=dr_plan.recommendation.auxiliary_riser,
+            )
+            updated_edges.append(replace(edge, pipe=selected_pipe, engineering=new_eng))
+        elif edge.engineering is not None and (
+            edge.engineering.riser_mode != RiserConfigurationMode.SINGLE
+            or edge.engineering.auxiliary_riser_pipe is not None
+        ):
+            new_eng = replace(
+                edge.engineering,
+                riser_mode=RiserConfigurationMode.SINGLE,
+                auxiliary_riser_pipe=None,
+            )
+            updated_edges.append(replace(edge, pipe=selected_pipe, engineering=new_eng))
+        else:
+            updated_edges.append(replace(edge, pipe=selected_pipe))
+
+    return replace(zone, edges=tuple(updated_edges))
 
 
 def auto_size_project_zone_si(
@@ -1050,41 +1319,169 @@ def auto_size_project_zone_si(
         allow_double_riser=allow_double_riser,
     )
     result = size_zone_network_si(sizing_request)
+    updated_zone = _apply_sizing_result_to_zone(zone, result, locked_edge_ids)
+    return updated_zone, result
 
-    pipe_by_id = result.pipe_by_edge_id()
-    double_riser_by_id = {plan.edge_id: plan for plan in result.double_risers}
-    locked_set = set(locked_edge_ids)
 
-    updated_edges = []
-    for edge in zone.edges:
-        if edge.edge_id in locked_set:
-            updated_edges.append(edge)
+def _build_solver_input_from_coupled_bundle(
+    zone: ProjectZoneSI,
+    bundle: CoupledZoneBundleSI,
+) -> ZoneNetworkSolverInputSI:
+    if bundle.validated_network is None or bundle.solution is None:
+        raise NetworkSizingError(
+            f"Zone {zone.zone_id!r} bundle is missing validated network or solution."
+        )
+    validated = bundle.validated_network
+    solution = bundle.solution
+    bal = solution.balance
+    calc = zone.calculation
+
+    leaf_flows_list: list[LeafFlowBoundarySI] = []
+    for leaf_id in validated.leaf_node_ids:
+        b_node = bal.get_node(leaf_id)
+        nom_m = b_node.nominal_mass_flow_kg_s
+        min_frac = (
+            min(1.0, max(0.0, b_node.min_mass_flow_kg_s / nom_m))
+            if nom_m > MASS_FLOW_ZERO_THRESHOLD_KG_S
+            else 1.0
+        )
+        leaf_flows_list.append(
+            LeafFlowBoundarySI(
+                node_id=leaf_id,
+                nominal_mass_flow_kg_s=nom_m,
+                min_load_fraction=min_frac,
+            )
+        )
+
+    if validated.archetype == TreeArchetype.DIVERGING:
+        root_h = solution.get_node(validated.root_node_id).h_j_kg
+        root_thermal: ThermalBoundarySpecSI | None = ThermalBoundarySpecSI(enthalpy_j_kg=root_h)
+        leaf_thermal_specs: tuple[LeafThermalBoundarySI, ...] = ()
+    else:
+        root_thermal = None
+        leaf_thermal_specs = tuple(
+            LeafThermalBoundarySI(
+                leaf_id,
+                ThermalBoundarySpecSI(enthalpy_j_kg=solution.get_node(leaf_id).h_j_kg),
+            )
+            for leaf_id in validated.leaf_node_ids
+        )
+
+    if calc.pressure_mode in _KNOWN_ROOT_PRESSURE_MODES:
+        root_pressure_pa: float | None = solution.get_node(validated.root_node_id).p_abs_pa
+        leaf_pressure_limits: tuple[LeafPressureLimitSI, ...] = ()
+    else:
+        root_pressure_pa = None
+        leaf_pressure_limits = calc.leaf_pressure_limits or tuple(
+            LeafPressureLimitSI(leaf_id, solution.get_node(leaf_id).p_abs_pa)
+            for leaf_id in validated.leaf_node_ids
+        )
+
+    return ZoneNetworkSolverInputSI(
+        network=validated,
+        pressure_mode=calc.pressure_mode,
+        leaf_flows=tuple(leaf_flows_list),
+        root_pressure_pa=root_pressure_pa,
+        root_thermal=root_thermal,
+        leaf_thermal_specs=leaf_thermal_specs,
+        leaf_pressure_limits=leaf_pressure_limits,
+        root_check_mass_flow_kg_s=None,
+        part_load_mode=calc.part_load_mode,
+        zone_min_load_fraction=calc.zone_min_load_fraction,
+        auto_node_area_changes=calc.auto_node_area_changes,
+        pressure_tol_pa=calc.pressure_tol_pa,
+        enthalpy_tol_j_kg=calc.enthalpy_tol_j_kg,
+        max_iterations=calc.max_iterations,
+    )
+
+
+def auto_size_coupled_circuit_si(
+    project: CoolNetProjectSI,
+    circuit_id: str,
+    candidates: Sequence[PipeSnapshotSI] | Mapping[PipelineZone, Sequence[PipeSnapshotSI]],
+    *,
+    design_pressure_pa: float | None = None,
+    allow_double_riser: bool = True,
+) -> tuple[CoolNetProjectSI, CoupledCircuitSizingResultSI]:
+    if not isinstance(project, CoolNetProjectSI):
+        raise NetworkSizingError("project must be CoolNetProjectSI.")
+    try:
+        cur_circuit = project.get_circuit(circuit_id)
+    except KeyError as exc:
+        raise NetworkSizingError(f"Circuit not found for circuit_id={circuit_id!r}.") from exc
+
+    def _resolve_zone_candidates(z_type: PipelineZone) -> tuple[PipeSnapshotSI, ...]:
+        if isinstance(candidates, Mapping):
+            if z_type not in candidates:
+                raise NetworkSizingError(
+                    f"Missing pipe candidates for zone type {z_type.value!r}."
+                )
+            return tuple(candidates[z_type])
+        return tuple(candidates)
+
+    cur_project = project
+    sizing_results: dict[PipelineZone, NetworkSizingResultSI | None] = {
+        PipelineZone.LIQUID: None,
+        PipelineZone.SUCTION: None,
+        PipelineZone.DISCHARGE: None,
+    }
+
+    for z_type in (PipelineZone.LIQUID, PipelineZone.SUCTION, PipelineZone.DISCHARGE):
+        if z_type == PipelineZone.LIQUID:
+            zid = cur_circuit.liquid_zone_id
+        elif z_type == PipelineZone.SUCTION:
+            zid = cur_circuit.suction_zone_id
+        else:
+            zid = cur_circuit.discharge_zone_id
+        if zid is None:
             continue
 
-        selected_pipe = pipe_by_id.get(edge.edge_id, edge.pipe)
-        dr_plan = double_riser_by_id.get(edge.edge_id)
-        if dr_plan is not None:
-            base_eng = (
-                edge.engineering if edge.engineering is not None else EdgeEngineeringParamsSI()
-            )
-            new_eng = replace(
-                base_eng,
-                riser_mode=RiserConfigurationMode.DOUBLE_RISER,
-                auxiliary_riser_pipe=dr_plan.recommendation.auxiliary_riser,
-            )
-            updated_edges.append(replace(edge, pipe=selected_pipe, engineering=new_eng))
-        elif edge.engineering is not None and (
-            edge.engineering.riser_mode != RiserConfigurationMode.SINGLE
-            or edge.engineering.auxiliary_riser_pipe is not None
-        ):
-            new_eng = replace(
-                edge.engineering,
-                riser_mode=RiserConfigurationMode.SINGLE,
-                auxiliary_riser_pipe=None,
-            )
-            updated_edges.append(replace(edge, pipe=selected_pipe, engineering=new_eng))
-        else:
-            updated_edges.append(replace(edge, pipe=selected_pipe))
+        rep = evaluate_coupled_circuit_si(cur_project, cur_circuit)
+        if rep.status != CircuitRunStatus.SOLVED:
+            msg = rep.error_message or "Coupled circuit is not solved."
+            raise NetworkSizingError(f"Cannot auto-size circuit {circuit_id!r}: {msg}")
 
-    updated_zone = replace(zone, edges=tuple(updated_edges))
-    return updated_zone, result
+        bundle = (
+            rep.liquid_bundle
+            if z_type == PipelineZone.LIQUID
+            else (rep.suction_bundle if z_type == PipelineZone.SUCTION else rep.discharge_bundle)
+        )
+        if bundle is None:
+            raise NetworkSizingError(f"Missing solved bundle for zone {zid!r}.")
+
+        zone = cur_project.get_zone(zid)
+        calc = zone.calculation
+        solver_input = _build_solver_input_from_coupled_bundle(zone, bundle)
+        locked_edge_ids = tuple(
+            edge.edge_id
+            for edge in zone.edges
+            if edge.engineering is not None and edge.engineering.lock_diameter
+        )
+        sizing_request = NetworkSizingInputSI(
+            solver_input=solver_input,
+            candidates=_resolve_zone_candidates(z_type),
+            locked_edge_ids=locked_edge_ids,
+            criteria=calc.criteria_override,
+            max_delta_t_sat_budget_k=calc.zone_max_delta_t_sat_k,
+            design_pressure_pa=design_pressure_pa,
+            allow_double_riser=allow_double_riser,
+        )
+        zone_sizing = size_zone_network_si(sizing_request)
+        sizing_results[z_type] = zone_sizing
+
+        updated_zone = _apply_sizing_result_to_zone(zone, zone_sizing, locked_edge_ids)
+        cur_project = replace_project_zone(cur_project, updated_zone)
+        cur_circuit = cur_project.get_circuit(circuit_id)
+
+    final_report = evaluate_coupled_circuit_si(cur_project, cur_circuit)
+    if final_report.status != CircuitRunStatus.SOLVED:
+        msg = final_report.error_message or "Final coupled circuit evaluation failed."
+        raise NetworkSizingError(f"Post-sizing circuit evaluation failed: {msg}")
+
+    return cur_project, CoupledCircuitSizingResultSI(
+        circuit_id=circuit_id,
+        liquid_sizing=sizing_results[PipelineZone.LIQUID],
+        suction_sizing=sizing_results[PipelineZone.SUCTION],
+        discharge_sizing=sizing_results[PipelineZone.DISCHARGE],
+        circuit_report=final_report,
+    )

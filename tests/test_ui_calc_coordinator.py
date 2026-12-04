@@ -350,6 +350,87 @@ def test_build_diagnostic_center_entries_classification_dedup_and_sorting() -> N
     assert high_vel_entries[0].target_id == edge0_id
 
 
+def test_coupled_circuit_fast_path_and_leaf_target(monkeypatch: object) -> None:
+    from dataclasses import fields
+
+    import coolnet.ui.calc_coordinator as coord_mod
+
+    project = create_project_from_template_si(ProjectTemplateId.DX_THREE_ZONE_SYSTEM)
+    assert project.circuits
+
+    circuit_calls: list[str] = []
+    orig_eval_circuit = coord_mod.evaluate_coupled_circuit_si
+
+    def _counting_eval_circuit(proj: CoolNetProjectSI, circuit: object) -> object:
+        circuit_calls.append(getattr(circuit, "circuit_id", ""))
+        return orig_eval_circuit(proj, circuit)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(coord_mod, "evaluate_coupled_circuit_si", _counting_eval_circuit)  # type: ignore[attr-defined]
+
+    prefs_field_name = next(
+        f.name
+        for f in fields(project)
+        if type(getattr(project, f.name)).__name__ == "DisplayPreferencesSI"
+    )
+    orig_prefs = getattr(project, prefs_field_name)
+    changed_prefs = replace(orig_prefs, p_atm_pa=100000.0)
+    assert changed_prefs != orig_prefs
+    project_prefs = replace(project, **{prefs_field_name: changed_prefs})
+    project_shifted = _with_shifted_canvas(project_prefs, 35.0)
+
+    coord = CalculationCoordinator(debounce_s=0.0)
+    try:
+        coord.submit(1, project, immediate=True)
+        snap1 = coord.wait_until_idle(timeout=15.0)
+        assert snap1.state == CoordinatorState.UP_TO_DATE
+        assert snap1.report == evaluate_project_si(project)
+        calls_after_first = len(circuit_calls)
+        assert calls_after_first == len(project.circuits)
+
+        snap_prefs = coord.submit(2, project_prefs)
+        assert snap_prefs.state == CoordinatorState.UP_TO_DATE
+        assert snap_prefs.report == evaluate_project_si(project_prefs)
+        assert len(circuit_calls) == calls_after_first
+
+        snap_shifted = coord.submit(3, project_shifted)
+        assert snap_shifted.state == CoordinatorState.UP_TO_DATE
+        assert snap_shifted.report == evaluate_project_si(project_shifted)
+        assert len(circuit_calls) == calls_after_first
+    finally:
+        coord.shutdown()
+
+    z0 = project.zones[0]
+    node0_id = z0.nodes[0].node_id
+    leaf_issue = ValidationIssue(
+        field=f"leaf:{node0_id}",
+        code="LEAF_VALVE_OUT_OF_RANGE",
+        message="Leaf valve authority low.",
+        severity=ValidationSeverity.WARNING,
+    )
+    zr0 = ZoneCalculationReportSI(
+        zone_id=z0.zone_id,
+        zone_name=z0.name,
+        zone_type=z0.zone_type,
+        status=ZoneRunStatus.SOLVED,
+        issues=(leaf_issue,),
+    )
+    rep = ProjectCalculationReportSI(
+        project_id=project.metadata.project_id,
+        project_name=project.metadata.name,
+        zone_reports=(zr0,),
+        solved_count=1,
+        not_ready_count=0,
+        failed_count=0,
+        is_all_solved=True,
+        is_all_diagnostics_ok=True,
+    )
+    leaf_entries = build_diagnostic_center_entries(project, rep)
+    assert len(leaf_entries) == 1
+    assert leaf_entries[0].target_kind == DiagnosticTargetKind.NODE
+    assert leaf_entries[0].target_id == node0_id
+    assert leaf_entries[0].field_name == "leaf"
+
+
 def test_coordinator_validation_and_shutdown_guards() -> None:
     with pytest.raises(CoordinatorError):
         CalculationCoordinator(debounce_s=-0.1)

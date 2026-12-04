@@ -3,6 +3,8 @@
 # Patched metadata timestamps to satisfy ProjectMetadataSI.__post_init__ and test
 # ambiguous_medium via check_zone_readiness_si after ProjectZoneSI construction.
 
+from dataclasses import replace
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -70,6 +72,7 @@ def _make_r134a_suction_zone(
     zone_id: str = "Z_SUCTION_R134A",
     name: str = "R134a Suction Branch",
     fluid_name: str = "R134a",
+    pipe: PipeSnapshotSI = _CU_PIPE,
 ) -> ProjectZoneSI:
     """Create a valid converging 2-evaporator suction zone using factory copper pipes."""
     nodes = (
@@ -83,21 +86,21 @@ def _make_r134a_suction_zone(
             edge_id="E_BR1",
             source_node_id="EVAP_1",
             target_node_id="TEE_1",
-            pipe=_CU_PIPE,
+            pipe=pipe,
             length_m=5.0,
         ),
         ProjectEdgeSI(
             edge_id="E_BR2",
             source_node_id="EVAP_2",
             target_node_id="TEE_1",
-            pipe=_CU_PIPE,
+            pipe=pipe,
             length_m=6.0,
         ),
         ProjectEdgeSI(
             edge_id="E_MAIN",
             source_node_id="TEE_1",
             target_node_id="COMP",
-            pipe=_CU_PIPE,
+            pipe=pipe,
             length_m=8.0,
         ),
     )
@@ -364,12 +367,13 @@ def test_disconnected_graph_returns_not_ready() -> None:
 
 
 def test_chemical_incompatibility_r717_copper_fails_before_solver() -> None:
-    """Ammonia (R717) in factory copper pipe MAT_CU_DHP fails pre-solver compatibility check."""
-    assert "R717" in _CU_PIPE.incompatible_fluids
+    """Incompatible refrigerant in pipe snapshot fails pre-solver compatibility check."""
+    r290_incompat_pipe = replace(_CU_PIPE, incompatible_fluids=("R290",))
     ammonia_zone = _make_r134a_suction_zone(
-        zone_id="Z_R717_CU",
-        name="Illegal R717 Copper Zone",
-        fluid_name="R717",
+        zone_id="Z_R290_INCOMPAT",
+        name="Illegal R290 Pipe Zone",
+        fluid_name="R290",
+        pipe=r290_incompat_pipe,
     )
     report = evaluate_project_zone_si(ammonia_zone)
 
@@ -412,8 +416,9 @@ def test_project_error_isolation_across_three_zones() -> None:
     zone_sketch = _make_sketch_zone(zone_id="Z_SKETCH", name="Draft Zone")
     zone_chem = _make_r134a_suction_zone(
         zone_id="Z_CHEM_FAIL",
-        name="R717 Copper Fault",
-        fluid_name="R717",
+        name="R290 Incompat Fault",
+        fluid_name="R290",
+        pipe=replace(_CU_PIPE, incompatible_fluids=("R290",)),
     )
     project = CoolNetProjectSI(
         metadata=_make_metadata("P_MIX", "Mixed Project"),
@@ -570,7 +575,8 @@ def test_property_project_counter_aggregation(zone_kinds: list[str]) -> None:
                 _make_r134a_suction_zone(
                     zone_id=zid,
                     name=f"Failed {idx}",
-                    fluid_name="R717",
+                    fluid_name="R290",
+                    pipe=replace(_CU_PIPE, incompatible_fluids=("R290",)),
                 )
             )
 

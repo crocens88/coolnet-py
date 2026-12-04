@@ -98,6 +98,27 @@
 | 2026-12-03 22:16 | krok_1b_sizing_neighbors | Programista | auto | default | 0 | 2530 | 21646 | - | FAIL | src\coolnet\core\pipe_sizing.py; src\coolnet\core\network_sizing.py; tests\test_sizing_neighbors.py | wdrozenie |
 | 2026-12-03 22:17 | s1_k1a_valve_sizing | Programista | auto | default | 2 | 1041 | 9464 | - | OK | src\coolnet\core\valve_sizing.py; tests\test_valve_sizing.py | fix delta_p_miejsc_pa |
 | 2026-12-03 22:17 | krok_1b_sizing_neighbors | Programista | auto | default | 1 | 2546 | 21794 | - | OK | src\coolnet\core\pipe_sizing.py; src\coolnet\core\network_sizing.py; tests\test_sizing_neighbors.py | fix_1 |
+| 2026-12-04 08:45 | S2-K2A-1 | Programista | auto | default | 0 | 4652 | 45993 | - | FAIL | src\coolnet\project\element_params.py; src\coolnet\project\models.py; src\coolnet\project\__init__.py; tests\test_project_persistence.py; tests\test_project_runner.py; tests\test_coupled_circuit_models.py | wdrozenie |
+| 2026-12-04 08:46 | S2-K2A-1 | Programista | auto | default | 1 | 4655 | 46004 | - | OK | src\coolnet\project\element_params.py; src\coolnet\project\models.py; src\coolnet\project\__init__.py; tests\test_project_persistence.py; tests\test_project_runner.py; tests\test_coupled_circuit_models.py | poprawka E501 |
+| 2026-12-04 08:54 | 2A-2_schema_v4 | Programista | auto | default | 0 | 6589 | 62582 | - | FAIL | src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\project\templates.py; tests\test_project_models.py; tests\test_project_persistence.py; tests\test_project_schema_v3.py; tests\test_project_underlay.py; tests\test_project_v2_migration.py; tests\test_project_templates.py; tests\test_project_schema_v4.py | wdrozenie |
+| 2026-12-04 08:59 | 2A-2_schema_v4 | Programista | auto | default | 1 | 6616 | 62865 | - | OK | src\coolnet\project\models.py; src\coolnet\project\persistence.py; src\coolnet\project\templates.py; tests\test_project_models.py; tests\test_project_persistence.py; tests\test_project_schema_v3.py; tests\test_project_underlay.py; tests\test_project_v2_migration.py; tests\test_project_templates.py; tests\test_project_schema_v4.py | poprawka 1 |
+| 2026-12-04 10:00 | krok_2B_1_coupled_circuit_runner | Programista | auto | default | 0 | 2098 | 18408 | - | FAIL | src\coolnet\project\circuit_runner.py; tests\test_coupled_circuit_runner.py | wdrozenie kroku 2B-1 |
+| 2026-12-04 10:02 | krok_2B_1_coupled_circuit_runner | Programista | auto | default | 1 | 2113 | 18468 | - | FAIL | src\coolnet\project\circuit_runner.py; tests\test_coupled_circuit_runner.py | poprawka 1 |
+| 2026-12-04 10:05 | krok_2B_1_coupled_circuit_runner | Programista | auto | default | 2 | 2116 | 18502 | - | FAIL | src\coolnet\project\circuit_runner.py; tests\test_coupled_circuit_runner.py | poprawka 2 |
+| 2026-12-04 10:11 | krok_2B_1_node_contracts_fix | Programista | auto | default | 0 | 2164 | 18868 | - | FAIL | src\coolnet\project\circuit_runner.py; tests\test_coupled_circuit_runner.py | poprawka kontraktow wezlow |
+| 2026-12-04 10:18 | krok_2B_1_test_ambient_heat_fix | Programista | auto | default | 0 | 190 | 1857 | - | OK | tests\test_coupled_circuit_runner.py | korekta fizyki testu ambient_heat_w |
+| 2026-12-04 10:37 | 2B-2_runner_circuit_integration | Programista | auto | default | 0 | 2484 | 22209 | - | FAIL | src\coolnet\project\runner.py; src\coolnet\project\__init__.py; tests\test_m4_acceptance.py; tests\test_project_circuit_integration.py | wdrozenie |
+| 2026-12-04 10:37 | 2B-2_runner_circuit_integration | Programista | auto | default | 0 | 2484 | 22209 | - | FAIL | src\coolnet\project\runner.py; src\coolnet\project\__init__.py; tests\test_m4_acceptance.py; tests\test_project_circuit_integration.py | PATCH ERROR |
+| 2026-12-04 10:40 | 2B-2_runner_circuit_integration | Programista | auto | default | 1 | 2484 | 22209 | - | FAIL | src\coolnet\project\runner.py; src\coolnet\project\__init__.py; tests\test_m4_acceptance.py; tests\test_project_circuit_integration.py | wdrozenie |
+| 2026-12-04 10:47 | 2B-2_runner_circuit_integration | Programista | auto | default | 1 | 2473 | 22125 | - | FAIL | src\coolnet\project\runner.py; src\coolnet\project\__init__.py; tests\test_m4_acceptance.py; tests\test_project_circuit_integration.py | poprawka_1 |
+| 2026-12-04 10:50 | 2B-2_runner_circuit_integration | Programista | auto | default | 1 | 2473 | 22125 | - | FAIL | src\coolnet\project\runner.py; src\coolnet\project\__init__.py; tests\test_m4_acceptance.py; tests\test_project_circuit_integration.py | PATCH ERROR |
+| 2026-12-04 11:07 | 2B-2_runner_circuit_integration | Programista | auto | default | 1 | 2479 | 22185 | - | FAIL | src\coolnet\project\runner.py; src\coolnet\project\__init__.py; tests\test_m4_acceptance.py; tests\test_project_circuit_integration.py | poprawka_1 |
+| 2026-12-04 11:12 | 2B-2_runner_circuit_integration | Programista | auto | default | 2 | 2479 | 22181 | - | FAIL | src\coolnet\project\runner.py; src\coolnet\project\__init__.py; tests\test_m4_acceptance.py; tests\test_project_circuit_integration.py | poprawka_2 |
+| 2026-12-04 11:16 | 2B-2_runner_circuit_integration | Programista | auto | default | 2 | 2478 | 22164 | - | FAIL | src\coolnet\project\runner.py; src\coolnet\project\__init__.py; tests\test_m4_acceptance.py; tests\test_project_circuit_integration.py | poprawka_2 |
+| 2026-12-04 11:18 | 2B-2_runner_circuit_integration | Programista | auto | default | 2 | 2458 | 22012 | - | FAIL | src\coolnet\project\runner.py; src\coolnet\project\__init__.py; tests\test_m4_acceptance.py; tests\test_project_circuit_integration.py | final |
+| 2026-12-04 11:20 | 2B-2_runner_circuit_integration | Programista | auto | default | 2 | 2455 | 21997 | - | OK | src\coolnet\project\runner.py; src\coolnet\project\__init__.py; tests\test_m4_acceptance.py; tests\test_project_circuit_integration.py | cleanup_f401 |
+| 2026-12-04 11:24 | 2B-3_calc_coordinator_circuits | Programista | auto | default | 0 | 1455 | 13441 | - | FAIL | src\coolnet\ui\calc_coordinator.py; tests\test_ui_calc_coordinator.py | wdrozenie |
+| 2026-12-04 11:25 | 2B-3_calc_coordinator_circuits | Programista | auto | default | 1 | 1444 | 13322 | - | OK | src\coolnet\ui\calc_coordinator.py; tests\test_ui_calc_coordinator.py | poprawka testu DisplayPreferencesSI |
 
 ## Podsumowanie wedlug modelu
 
@@ -107,4 +128,4 @@
 | Carbon | 13 | 25 | 18955 | 187662 | 14436 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |
 | Gemini | 1 | 1 | 5699 | 79098 | 79098 | - |
-| auto | 27 | 19 | 51951 | 497815 | 18438 | - |
+| auto | 48 | 37 | 110790 | 1039541 | 21657 | - |

@@ -35,6 +35,10 @@ from coolnet.core.thermo import (
     state_from_pt_si,
 )
 from coolnet.core.validation import ValidationIssue
+from coolnet.core.valve_sizing import (
+    DEFAULT_MIN_BALANCING_VALVE_DP_PA,
+    DEFAULT_MIN_EXPANSION_DP_PA,
+)
 
 
 class ElementParamsError(ValueError):
@@ -146,6 +150,9 @@ class ZoneEngineeringParamsSI:
     liquid_supply_t_cond_sat_k: float | None = 313.15
     liquid_supply_subcooling_k: float | None = 4.0
     liquid_supply_t_k: float | None = None
+    source_available_dp_pa: float | None = None
+    min_balancing_valve_dp_pa: float = DEFAULT_MIN_BALANCING_VALVE_DP_PA
+    min_expansion_dp_pa: float = DEFAULT_MIN_EXPANSION_DP_PA
 
 
 @dataclass(frozen=True)
@@ -168,6 +175,8 @@ class EvaporatorParamsSI:
     liquid_t_k_override: float | None = None
     min_load_fraction: float = 1.0
     internal_dp_pa: float = 0.0
+    evaporator_key: str | None = None
+    distributor_dp_pa: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -308,12 +317,28 @@ def validate_zone_engineering_params_si(
     t_liq = _check_optional_finite_number(params.liquid_supply_t_k, "liquid_supply_t_k")
     if t_liq is not None:
         _check_positive(t_liq, "liquid_supply_t_k")
+    src_dp = _check_optional_finite_number(
+        params.source_available_dp_pa, "source_available_dp_pa"
+    )
+    if src_dp is not None:
+        _check_positive(src_dp, "source_available_dp_pa")
+    min_bal_dp = _check_non_negative(
+        _check_finite_number(params.min_balancing_valve_dp_pa, "min_balancing_valve_dp_pa"),
+        "min_balancing_valve_dp_pa",
+    )
+    min_exp_dp = _check_positive(
+        _check_finite_number(params.min_expansion_dp_pa, "min_expansion_dp_pa"),
+        "min_expansion_dp_pa",
+    )
     return ZoneEngineeringParamsSI(
         simultaneity_factor=sim,
         liquid_supply_p_high_pa=p_high,
         liquid_supply_t_cond_sat_k=t_cond,
         liquid_supply_subcooling_k=sc_k,
         liquid_supply_t_k=t_liq,
+        source_available_dp_pa=src_dp,
+        min_balancing_valve_dp_pa=min_bal_dp,
+        min_expansion_dp_pa=min_exp_dp,
     )
 
 
@@ -377,6 +402,14 @@ def _validate_evaporator_params(evap: EvaporatorParamsSI) -> EvaporatorParamsSI:
     dp_int = _check_non_negative(
         _check_finite_number(evap.internal_dp_pa, "internal_dp_pa"), "internal_dp_pa"
     )
+    evap_key: str | None = None
+    if evap.evaporator_key is not None:
+        if not isinstance(evap.evaporator_key, str) or not evap.evaporator_key.strip():
+            raise ElementParamsError("evaporator_key must be a non-empty string or None")
+        evap_key = evap.evaporator_key.strip()
+    dp_dist = _check_non_negative(
+        _check_finite_number(evap.distributor_dp_pa, "distributor_dp_pa"), "distributor_dp_pa"
+    )
     return EvaporatorParamsSI(
         is_enabled=is_enabled,
         capacity_mode=cap_mode,
@@ -396,6 +429,8 @@ def _validate_evaporator_params(evap: EvaporatorParamsSI) -> EvaporatorParamsSI:
         liquid_t_k_override=t_liq_ov,
         min_load_fraction=min_load,
         internal_dp_pa=dp_int,
+        evaporator_key=evap_key,
+        distributor_dp_pa=dp_dist,
     )
 
 
@@ -423,8 +458,8 @@ def _validate_compressor_params(comp: CompressorParamsSI) -> CompressorParamsSI:
         _check_finite_number(comp.discharge_temp_k, "discharge_temp_k"), "discharge_temp_k"
     )
     eta_is = _check_finite_number(comp.isentropic_efficiency, "isentropic_efficiency")
-    if not (0.30 <= eta_is <= 1.0):
-        raise ElementParamsError(f"isentropic_efficiency must be in [0.30, 1.0], got {eta_is}")
+    if not (0.0 < eta_is <= 1.0):
+        raise ElementParamsError(f"isentropic_efficiency must be in (0.0, 1.0], got {eta_is}")
     m_nom = _check_optional_finite_number(comp.nominal_mass_flow_kg_s, "nominal_mass_flow_kg_s")
     if m_nom is not None:
         _check_non_negative(m_nom, "nominal_mass_flow_kg_s")
@@ -602,6 +637,9 @@ def zone_engineering_params_to_dict(params: ZoneEngineeringParamsSI) -> dict[str
         "liquid_supply_t_cond_sat_k": validated.liquid_supply_t_cond_sat_k,
         "liquid_supply_subcooling_k": validated.liquid_supply_subcooling_k,
         "liquid_supply_t_k": validated.liquid_supply_t_k,
+        "source_available_dp_pa": validated.source_available_dp_pa,
+        "min_balancing_valve_dp_pa": validated.min_balancing_valve_dp_pa,
+        "min_expansion_dp_pa": validated.min_expansion_dp_pa,
     }
 
 
@@ -625,6 +663,15 @@ def zone_engineering_params_from_dict(
             "liquid_supply_subcooling_k", defaults.liquid_supply_subcooling_k
         ),
         liquid_supply_t_k=payload.get("liquid_supply_t_k", defaults.liquid_supply_t_k),
+        source_available_dp_pa=payload.get(
+            "source_available_dp_pa", defaults.source_available_dp_pa
+        ),
+        min_balancing_valve_dp_pa=payload.get(
+            "min_balancing_valve_dp_pa", defaults.min_balancing_valve_dp_pa
+        ),
+        min_expansion_dp_pa=payload.get(
+            "min_expansion_dp_pa", defaults.min_expansion_dp_pa
+        ),
     )
     return validate_zone_engineering_params_si(obj)
 
@@ -649,6 +696,8 @@ def _evaporator_to_dict(evap: EvaporatorParamsSI) -> dict[str, Any]:
         "liquid_t_k_override": evap.liquid_t_k_override,
         "min_load_fraction": evap.min_load_fraction,
         "internal_dp_pa": evap.internal_dp_pa,
+        "evaporator_key": evap.evaporator_key,
+        "distributor_dp_pa": evap.distributor_dp_pa,
     }
 
 
@@ -681,6 +730,8 @@ def _evaporator_from_dict(data: Mapping[str, Any]) -> EvaporatorParamsSI:
         liquid_t_k_override=data.get("liquid_t_k_override", d.liquid_t_k_override),
         min_load_fraction=data.get("min_load_fraction", d.min_load_fraction),
         internal_dp_pa=data.get("internal_dp_pa", d.internal_dp_pa),
+        evaporator_key=data.get("evaporator_key", d.evaporator_key),
+        distributor_dp_pa=data.get("distributor_dp_pa", d.distributor_dp_pa),
     )
 
 
@@ -1242,8 +1293,8 @@ def compute_diversified_edge_flow_si(
     if active_leaf_count < 0:
         raise ElementParamsError(f"active_leaf_count must be >= 0, got {active_leaf_count}")
     sim = _check_finite_number(simultaneity_factor, "simultaneity_factor")
-    if not (0.1 <= sim <= 1.0):
-        raise ElementParamsError(f"simultaneity_factor must be in [0.1, 1.0], got {sim}")
+    if not (0.0 < sim <= 1.0):
+        raise ElementParamsError(f"simultaneity_factor must be in (0.0, 1.0], got {sim}")
 
     if active_leaf_count <= 1 or sim == 1.0 or m_sum == 0.0:
         return m_sum

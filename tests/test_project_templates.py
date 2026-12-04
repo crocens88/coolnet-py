@@ -104,6 +104,7 @@ def test_non_empty_templates_have_valid_geometry_snapshots_and_boundaries(
 def test_dx_three_zone_system_contains_suction_discharge_liquid() -> None:
     project = create_project_from_template_si(ProjectTemplateId.DX_THREE_ZONE_SYSTEM)
     zones = project.zones
+    assert [zone.zone_id for zone in zones] == ["Z-SUCTION", "Z-DISCHARGE", "Z-LIQUID"]
     assert [zone.zone_type for zone in zones] == [
         PipelineZone.SUCTION,
         PipelineZone.DISCHARGE,
@@ -114,6 +115,9 @@ def test_dx_three_zone_system_contains_suction_discharge_liquid() -> None:
         TreeArchetype.DIVERGING,
         TreeArchetype.DIVERGING,
     ]
+    assert all(zone.fluid_name == "R448A" for zone in zones)
+    assert len(project.circuits) == 1
+    assert project.circuits[0].circuit_id == "CIRC-DX-1"
 
 
 def test_consecutive_calls_generate_unique_ids_with_identical_zones() -> None:

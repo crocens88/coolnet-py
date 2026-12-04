@@ -10,14 +10,21 @@ from enum import StrEnum
 from typing import Final
 
 from coolnet.core.validation import ValidationIssue, ValidationSeverity
-from coolnet.project.models import CoolNetProjectSI, ProjectZoneSI
+from coolnet.project.models import CoolNetProjectSI, CoupledCircuitSI, ProjectZoneSI
 from coolnet.project.runner import (
+    CircuitRunStatus,
+    CoupledCircuitReportSI,
     ProjectCalculationReportSI,
     ZoneCalculationReportSI,
     ZoneRunStatus,
+    _map_circuit_bundle_to_zone_report,
+    evaluate_coupled_circuit_si,
     evaluate_project_si,
     evaluate_project_zone_si,
 )
+
+type _CircuitCacheKey = tuple[CoupledCircuitSI, tuple[ProjectZoneSI, ...]]
+type _CircuitCacheValue = tuple[CoupledCircuitReportSI, dict[str, ZoneCalculationReportSI]]
 
 DEFAULT_DEBOUNCE_S: Final[float] = 0.15
 
@@ -82,6 +89,39 @@ def zone_physics_signature(zone: ProjectZoneSI) -> ProjectZoneSI:
     )
 
 
+def _circuit_physics_signature(
+    project: CoolNetProjectSI,
+    circuit: CoupledCircuitSI,
+) -> _CircuitCacheKey:
+    zone_by_id = {zone.zone_id: zone for zone in project.zones}
+    zone_sigs = tuple(
+        zone_physics_signature(zone_by_id[zid])
+        for zid in circuit.zone_ids
+        if zid in zone_by_id
+    )
+    return (circuit, zone_sigs)
+
+
+def _evaluate_coupled_circuit_entry(
+    project: CoolNetProjectSI,
+    circuit: CoupledCircuitSI,
+) -> _CircuitCacheValue:
+    zone_by_id = {zone.zone_id: zone for zone in project.zones}
+    cr = evaluate_coupled_circuit_si(project, circuit)
+    coupled_zones: dict[str, ZoneCalculationReportSI] = {}
+    slot_pairs = (
+        (circuit.liquid_zone_id, cr.liquid_bundle),
+        (circuit.suction_zone_id, cr.suction_bundle),
+        (circuit.discharge_zone_id, cr.discharge_bundle),
+    )
+    for zid, bundle in slot_pairs:
+        if zid is not None and zid in zone_by_id:
+            coupled_zones[zid] = _map_circuit_bundle_to_zone_report(
+                zone_by_id[zid], cr, bundle
+            )
+    return cr, coupled_zones
+
+
 def _resolve_issue_target(
     field: str,
     edge_ids: set[str],
@@ -102,6 +142,11 @@ def _resolve_issue_target(
         target_id = node_match.group(1)
         sub_field = (node_match.group(2) or "").strip() or "node"
         return DiagnosticTargetKind.NODE, target_id, sub_field
+
+    if cleaned.startswith("leaf:"):
+        leaf_node_id = cleaned.removeprefix("leaf:").strip()
+        if leaf_node_id in node_ids:
+            return DiagnosticTargetKind.NODE, leaf_node_id, "leaf"
 
     if cleaned in edge_ids:
         return DiagnosticTargetKind.EDGE, cleaned, "edge"
@@ -228,6 +273,46 @@ def build_diagnostic_center_entries(
                 )
             )
 
+    zones_by_id = {zone.zone_id: zone for zone in project.zones}
+    for cr in report.circuit_reports:
+        if not cr.issues:
+            continue
+        target_zone: ProjectZoneSI | None = None
+        for bundle in (cr.liquid_bundle, cr.suction_bundle, cr.discharge_bundle):
+            if bundle is None:
+                continue
+            bundle_zid = getattr(bundle, "zone_id", None)
+            if isinstance(bundle_zid, str) and bundle_zid in zones_by_id:
+                target_zone = zones_by_id[bundle_zid]
+                break
+        if target_zone is None:
+            try:
+                circuit = project.get_circuit(cr.circuit_id)
+            except KeyError:
+                circuit = None
+            if circuit is not None:
+                for zid in circuit.zone_ids:
+                    if zid in zones_by_id:
+                        target_zone = zones_by_id[zid]
+                        break
+        if target_zone is None:
+            continue
+        zr = reports_by_zone_id.get(target_zone.zone_id)
+        z_name = (zr.zone_name if zr is not None else "") or target_zone.name
+        for issue in cr.issues:
+            _append_unique(
+                DiagnosticCenterEntry(
+                    zone_id=target_zone.zone_id,
+                    zone_name=z_name,
+                    target_kind=DiagnosticTargetKind.ZONE,
+                    target_id=None,
+                    field_name=issue.field.strip() or "calculation",
+                    code=issue.code,
+                    severity=issue.severity,
+                    message=issue.message,
+                )
+            )
+
     sorted_entries = sorted(
         entries,
         key=lambda item: 0 if item.severity == ValidationSeverity.ERROR else 1,
@@ -238,6 +323,19 @@ def build_diagnostic_center_entries(
 def _is_zone_diagnostics_ok(zone_report: ZoneCalculationReportSI) -> bool:
     if zone_report.status != ZoneRunStatus.SOLVED or zone_report.diagnostics is None:
         return False
+    if (
+        zone_report.secondary_balancing is not None
+        and not zone_report.secondary_balancing.is_all_ok
+    ):
+        return False
+    if (
+        zone_report.liquid_expansion is not None
+        and not zone_report.liquid_expansion.is_all_ok
+    ):
+        return False
+    is_all_ok_attr = getattr(zone_report.diagnostics, "is_all_ok", None)
+    if isinstance(is_all_ok_attr, bool):
+        return is_all_ok_attr
     is_ok_attr = getattr(zone_report.diagnostics, "is_ok", None)
     if isinstance(is_ok_attr, bool):
         return is_ok_attr
@@ -252,15 +350,23 @@ def _is_zone_diagnostics_ok(zone_report: ZoneCalculationReportSI) -> bool:
 def _assemble_project_report(
     project: CoolNetProjectSI,
     zone_reports: tuple[ZoneCalculationReportSI, ...],
+    circuit_reports: tuple[CoupledCircuitReportSI, ...] = (),
 ) -> ProjectCalculationReportSI:
     if not project.zones:
         return evaluate_project_si(project)
     solved_count = sum(1 for item in zone_reports if item.status == ZoneRunStatus.SOLVED)
     not_ready_count = sum(1 for item in zone_reports if item.status == ZoneRunStatus.NOT_READY)
     failed_count = sum(1 for item in zone_reports if item.status == ZoneRunStatus.FAILED)
-    is_all_solved = solved_count == len(zone_reports)
-    is_all_diagnostics_ok = is_all_solved and all(
-        _is_zone_diagnostics_ok(item) for item in zone_reports
+    is_all_solved = not_ready_count == 0 and failed_count == 0
+    has_circuit_errors = any(
+        cr.status != CircuitRunStatus.SOLVED
+        or any(issue.severity == ValidationSeverity.ERROR for issue in cr.issues)
+        for cr in circuit_reports
+    )
+    is_all_diagnostics_ok = (
+        is_all_solved
+        and not has_circuit_errors
+        and all(_is_zone_diagnostics_ok(item) for item in zone_reports)
     )
     return ProjectCalculationReportSI(
         project_id=project.metadata.project_id,
@@ -271,6 +377,7 @@ def _assemble_project_report(
         failed_count=failed_count,
         is_all_solved=is_all_solved,
         is_all_diagnostics_ok=is_all_diagnostics_ok,
+        circuit_reports=circuit_reports,
     )
 
 
@@ -313,6 +420,7 @@ class CalculationCoordinator:
         self._diagnostic_entries: tuple[DiagnosticCenterEntry, ...] = ()
 
         self._zone_cache: dict[ProjectZoneSI, ZoneCalculationReportSI] = {}
+        self._circuit_cache: dict[_CircuitCacheKey, _CircuitCacheValue] = {}
         self._cache_epoch: int = 0
 
         self._pending_work: bool = False
@@ -408,6 +516,10 @@ class CalculationCoordinator:
             self._latest_project = project
             self._latest_force_recalc = force_recalc
 
+            use_coupled = (
+                self._zone_evaluator is evaluate_project_zone_si
+                and bool(project.circuits)
+            )
             if not force_recalc:
                 if not project.zones:
                     report = evaluate_project_si(project)
@@ -421,6 +533,50 @@ class CalculationCoordinator:
                     self._diagnostic_entries = entries
                     self._cond.notify_all()
                     snap = self._build_snapshot_locked()
+                elif use_coupled:
+                    circuit_sigs = tuple(
+                        _circuit_physics_signature(project, c) for c in project.circuits
+                    )
+                    if all(csig in self._circuit_cache for csig in circuit_sigs):
+                        circuit_reports_list: list[CoupledCircuitReportSI] = []
+                        coupled_zone_reports: dict[str, ZoneCalculationReportSI] = {}
+                        for csig in circuit_sigs:
+                            cr, c_zones = self._circuit_cache[csig]
+                            circuit_reports_list.append(cr)
+                            coupled_zone_reports.update(c_zones)
+                        standalone_sigs = {
+                            z.zone_id: zone_physics_signature(z)
+                            for z in project.zones
+                            if z.zone_id not in coupled_zone_reports
+                        }
+                        if all(sig in self._zone_cache for sig in standalone_sigs.values()):
+                            zone_reports = tuple(
+                                coupled_zone_reports[z.zone_id]
+                                if z.zone_id in coupled_zone_reports
+                                else self._zone_cache[standalone_sigs[z.zone_id]]
+                                for z in project.zones
+                            )
+                            report = _assemble_project_report(
+                                project,
+                                zone_reports,
+                                circuit_reports=tuple(circuit_reports_list),
+                            )
+                            entries = build_diagnostic_center_entries(project, report)
+                            self._cancel_timer_locked()
+                            self._debounce_pending = False
+                            self._pending_work = False
+                            self._state = CoordinatorState.UP_TO_DATE
+                            self._result_revision_id = revision_id
+                            self._report = report
+                            self._diagnostic_entries = entries
+                            self._cond.notify_all()
+                            snap = self._build_snapshot_locked()
+                        else:
+                            snap = self._schedule_background_locked(
+                                revision_id, immediate=immediate
+                            )
+                    else:
+                        snap = self._schedule_background_locked(revision_id, immediate=immediate)
                 else:
                     signatures = tuple(zone_physics_signature(z) for z in project.zones)
                     if all(sig in self._zone_cache for sig in signatures):
@@ -518,17 +674,75 @@ class CalculationCoordinator:
                 work_force = self._latest_force_recalc
                 work_cache_epoch = self._cache_epoch
                 cache_snapshot = {} if work_force else dict(self._zone_cache)
+                circuit_cache_snapshot = {} if work_force else dict(self._circuit_cache)
                 self._pending_work = False
 
             if work_project is None:
                 continue
 
             computed_by_sig: dict[ProjectZoneSI, ZoneCalculationReportSI] = {}
+            computed_circuits_by_sig: dict[_CircuitCacheKey, _CircuitCacheValue] = {}
             zone_reports_list: list[ZoneCalculationReportSI] = []
+            circuit_reports_list: list[CoupledCircuitReportSI] = []
             aborted_stale = False
+            use_coupled = (
+                self._zone_evaluator is evaluate_project_zone_si
+                and bool(work_project.circuits)
+            )
 
             if not work_project.zones:
                 report = evaluate_project_si(work_project)
+            elif use_coupled:
+                coupled_zone_reports: dict[str, ZoneCalculationReportSI] = {}
+                for circuit in work_project.circuits:
+                    with self._cond:
+                        if self._shutdown or work_rev < self._latest_revision_id:
+                            aborted_stale = True
+                            break
+
+                    csig = _circuit_physics_signature(work_project, circuit)
+                    if not work_force and csig in circuit_cache_snapshot:
+                        cr, c_zones = circuit_cache_snapshot[csig]
+                    else:
+                        cr, c_zones = _evaluate_coupled_circuit_entry(work_project, circuit)
+                        computed_circuits_by_sig[csig] = (cr, c_zones)
+                        circuit_cache_snapshot[csig] = (cr, c_zones)
+                    circuit_reports_list.append(cr)
+                    coupled_zone_reports.update(c_zones)
+
+                if not aborted_stale:
+                    for zone in work_project.zones:
+                        if zone.zone_id in coupled_zone_reports:
+                            zone_reports_list.append(coupled_zone_reports[zone.zone_id])
+                            continue
+                        with self._cond:
+                            if self._shutdown or work_rev < self._latest_revision_id:
+                                aborted_stale = True
+                                break
+
+                        sig = zone_physics_signature(zone)
+                        if not work_force and sig in cache_snapshot:
+                            zone_report = cache_snapshot[sig]
+                        else:
+                            zone_report = self._evaluate_zone_isolated(zone)
+                            computed_by_sig[sig] = zone_report
+                            cache_snapshot[sig] = zone_report
+                        zone_reports_list.append(zone_report)
+
+                if aborted_stale:
+                    with self._cond:
+                        if self._cache_epoch == work_cache_epoch:
+                            if computed_by_sig:
+                                self._zone_cache.update(computed_by_sig)
+                            if computed_circuits_by_sig:
+                                self._circuit_cache.update(computed_circuits_by_sig)
+                    continue
+
+                report = _assemble_project_report(
+                    work_project,
+                    tuple(zone_reports_list),
+                    circuit_reports=tuple(circuit_reports_list),
+                )
             else:
                 for zone in work_project.zones:
                     with self._cond:
@@ -557,8 +771,11 @@ class CalculationCoordinator:
 
             snap_to_notify: CoordinatorSnapshot | None = None
             with self._cond:
-                if self._cache_epoch == work_cache_epoch and computed_by_sig:
-                    self._zone_cache.update(computed_by_sig)
+                if self._cache_epoch == work_cache_epoch:
+                    if computed_by_sig:
+                        self._zone_cache.update(computed_by_sig)
+                    if computed_circuits_by_sig:
+                        self._circuit_cache.update(computed_circuits_by_sig)
                 if self._shutdown:
                     return
                 if work_rev < self._latest_revision_id:
@@ -613,6 +830,7 @@ class CalculationCoordinator:
     def clear_cache(self) -> None:
         with self._cond:
             self._zone_cache.clear()
+            self._circuit_cache.clear()
             self._cache_epoch += 1
 
     def shutdown(self) -> None:

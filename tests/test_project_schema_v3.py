@@ -68,7 +68,7 @@ def _sample_v3_dict() -> dict[str, Any]:
 
 def test_schema_version_constants() -> None:
     assert PROJECT_FORMAT_ID == "coolnet-project"
-    assert PROJECT_SCHEMA_VERSION == 3
+    assert PROJECT_SCHEMA_VERSION == 4
     assert MIN_MIGRATABLE_SCHEMA_VERSION == 0
 
 
@@ -94,13 +94,13 @@ def test_silent_migration_from_v0_and_v1_to_v3(legacy_version: int) -> None:
         project = project_from_dict(payload)
 
     assert caught == []
-    assert migrated["schema_version"] == 3
+    assert migrated["schema_version"] == 4
     for zone in migrated["zones"]:
         assert not (set(zone.get("engineering") or {}) & set(LEGACY_V2_ZONE_KEYS))
         for edge in zone["edges"]:
             assert not (set(edge.get("engineering") or {}) & set(LEGACY_V2_EDGE_KEYS))
     reserialized = project_to_dict(project)
-    assert reserialized["schema_version"] == 3
+    assert reserialized["schema_version"] == 4
     for zone in reserialized["zones"]:
         assert not (set(zone.get("engineering") or {}) & set(LEGACY_V2_ZONE_KEYS))
         for edge in zone["edges"]:
@@ -157,7 +157,7 @@ def test_silent_migration_from_full_v2_preserves_physics_and_missing_underlay() 
         assert restored_zone0.edges[1].ambient_heat_w == pytest.approx(0.0)
 
     clean_v3 = json.loads(project_to_json(restored))
-    assert clean_v3["schema_version"] == 3
+    assert clean_v3["schema_version"] == 4
     assert not (set(clean_v3["zones"][0].get("engineering") or {}) & set(LEGACY_V2_ZONE_KEYS))
     for edge in clean_v3["zones"][0]["edges"]:
         assert not (set(edge.get("engineering") or {}) & set(LEGACY_V2_EDGE_KEYS))
@@ -190,7 +190,7 @@ def test_rejects_unsupported_version_and_invalid_format_or_json() -> None:
     base = _sample_v3_dict()
 
     future = copy.deepcopy(base)
-    future["schema_version"] = 4
+    future["schema_version"] = 5
     with pytest.raises(UnsupportedSchemaVersionError):
         migrate_project_payload(future)
 
@@ -217,6 +217,6 @@ def test_all_factory_templates_roundtrip_v3() -> None:
         raw_json = project_to_json(project)
         parsed = json.loads(raw_json)
         assert parsed["format"] == PROJECT_FORMAT_ID
-        assert parsed["schema_version"] == 3
+        assert parsed["schema_version"] == 4
         restored = project_from_json(raw_json)
         assert project_to_dict(restored) == parsed

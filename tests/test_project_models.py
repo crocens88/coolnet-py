@@ -74,7 +74,7 @@ def _sample_secondary_fluid() -> SecondaryFluidSpecSI:
 
 def test_empty_project_and_draft_zone_creation() -> None:
     assert PROJECT_FORMAT_ID == "coolnet-project"
-    assert PROJECT_SCHEMA_VERSION == 3
+    assert PROJECT_SCHEMA_VERSION == 4
 
     prefs = DisplayPreferencesSI(p_atm_pa=98_500.0, pressure_unit="bar(g)")
     proj = create_empty_project_si(

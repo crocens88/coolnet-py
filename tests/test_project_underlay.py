@@ -61,7 +61,7 @@ def _sample_underlay() -> ProjectUnderlaySI:
 
 
 def test_schema_version_is_v3() -> None:
-    assert PROJECT_SCHEMA_VERSION == 3
+    assert PROJECT_SCHEMA_VERSION == 4
 
 
 def test_valid_project_underlay_defaults_and_custom() -> None:

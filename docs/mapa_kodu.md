@@ -44,6 +44,7 @@
 - src/coolnet/core/validation.py
 - src/coolnet/core/valve_sizing.py
 - src/coolnet/project/__init__.py
+- src/coolnet/project/circuit_runner.py
 - src/coolnet/project/element_params.py
 - src/coolnet/project/history.py
 - src/coolnet/project/models.py
@@ -65,7 +66,7 @@
 - src/coolnet/ui/underlay_renderer.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 63 plikow
+- tests/: 67 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 
@@ -486,10 +487,23 @@ def format_project_report(payload: Mapping[str, Any]) -> str
 def run_cli(argv: Sequence[str] | None=None, *, stdout: TextIO | None=None, stderr: TextIO | None=None) -> int
 
 ### src/coolnet/project/__init__.py
-int: coolnet.project.history, coolnet.project.models, coolnet.project.persistence, coolnet.project.runner, coolnet.project.templates
+int: coolnet.project.circuit_runner, coolnet.project.history, coolnet.project.models, coolnet.project.persistence, coolnet.project.runner, coolnet.project.templates
+
+### src/coolnet/project/circuit_runner.py
+int: coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_diagnostics, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.refrigeration_diag, coolnet.core.thermo, coolnet.core.validation, coolnet.core.valve_sizing, coolnet.project.element_params, coolnet.project.models
+CIRCUIT_MASS_FLOW_TOL_KG_S: Final[float] = 1e-06
+CIRCUIT_ENTHALPY_TOL_J_KG: Final[float] = 1.0
+CIRCUIT_MAX_ITER: Final[int] = 20
+class CoupledCircuitError(ValueError)
+class CircuitRunStatus(StrEnum): SOLVED='solved', NOT_READY='not_ready', FAILED='failed'
+dataclass CoupledEvaporatorResultSI: evaporator_key: str, liquid_node_id: str | None, suction_node_id: str | None, is_active: bool, cooling_capacity_w: float, p_evap_pa: float, h_liquid_in_j_kg: float, h_vapor_out_j_kg: float, mass_flow_kg_s: float
+dataclass CoupledCompressorResultSI: p_suction_pa: float, t_suction_k: float, h_suction_j_kg: float, p_discharge_pa: float, t_discharge_k: float, h_discharge_j_kg: float, mass_flow_kg_s: float, power_w: float
+dataclass CoupledZoneBundleSI: zone_id: str, validated_network: ValidatedZoneNetworkSI | None = None, solution: ZoneNetworkSolverResultSI | None = None, diagnostics: ZoneNetworkDiagnosticsResultSI | None = None, liquid_expansion: LiquidExpansionBoundaryResultSI | None = None, issues: tuple[ValidationIssue, ...] = (), error_message: str | None = None
+dataclass CoupledCircuitReportSI: circuit_id: str, circuit_name: str, fluid_name: str, status: CircuitRunStatus, iterations: int = 0, evaporators: tuple[CoupledEvaporatorResultSI, ...] = (), compressor: CoupledCompressorResultSI | None = None, condenser_heat_rejection_w: float | None = None, h_condenser_out_j_kg: float | None = None, liquid_bundle: CoupledZoneBundleSI | None = None, suction_bundle: CoupledZoneBundleSI | None = None, discharge_bundle: CoupledZoneBundleSI | None = None, issues: tuple[ValidationIssue, ...] = (), error_message: str | None = None
+def evaluate_coupled_circuit_si(project: CoolNetProjectSI, circuit: CoupledCircuitSI) -> CoupledCircuitReportSI
 
 ### src/coolnet/project/element_params.py
-int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.cycle_balance, coolnet.core.pipe_solver, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.validation
+int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.cycle_balance, coolnet.core.pipe_solver, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.validation, coolnet.core.valve_sizing
 class ElementParamsError(ValueError)
 class NodeDeviceKind(StrEnum): NONE='none', EVAPORATOR='evaporator', COMPRESSOR='compressor', CONDENSER='condenser', JUNCTION='junction', VALVE='valve'
 class EvaporatorCapacityMode(StrEnum): COOLING_POWER='cooling_power', DIRECT_MASS_FLOW='direct_mass_flow', SECONDARY_VOLUME_FLOW='secondary_volume_flow'
@@ -498,8 +512,8 @@ class JunctionFittingKind(StrEnum): TEE_STRAIGHT='tee_straight', TEE_REDUCING='t
 class ValveFunctionKind(StrEnum): SHUTOFF='shutoff', CHECK='check', SOLENOID='solenoid', FILTER_DRIER='filter_drier', SIGHT_GLASS='sight_glass', REGULATING='regulating', EXPANSION='expansion'
 class ValveNodeLossMode(StrEnum): KV='kv', ZETA='zeta', LEQ_OVER_D='leq_over_d'
 class RiserConfigurationMode(StrEnum): SINGLE='single', DOUBLE_RISER='double_riser'
-dataclass ZoneEngineeringParamsSI: simultaneity_factor: float = 1.0, liquid_supply_p_high_pa: float | None = None, liquid_supply_t_cond_sat_k: float | None = 313.15, liquid_supply_subcooling_k: float | None = 4.0, liquid_supply_t_k: float | None = None
-dataclass EvaporatorParamsSI: is_enabled: bool = True, capacity_mode: EvaporatorCapacityMode = EvaporatorCapacityMode.COOLING_POWER, cooling_capacity_w: float = 5000.0, direct_mass_flow_kg_s: float = 0.03, secondary_volume_flow_m3_s: float = 0.0005, cycle_mode: CycleMode = CycleMode.SUBCRITICAL_DX, p_evap_pa: float | None = None, t_evap_sat_k: float | None = 263.15, useful_superheat_k: float = 6.0, recirculation_ratio: float = 1.0, secondary_delta_t_k: float = 5.0, secondary_supply_temp_k: float = 265.15, liquid_p_high_pa_override: float | None = None, liquid_t_cond_sat_k_override: float | None = None, liquid_subcooling_k_override: float | None = None, liquid_t_k_override: float | None = None, min_load_fraction: float = 1.0, internal_dp_pa: float = 0.0
+dataclass ZoneEngineeringParamsSI: simultaneity_factor: float = 1.0, liquid_supply_p_high_pa: float | None = None, liquid_supply_t_cond_sat_k: float | None = 313.15, liquid_supply_subcooling_k: float | None = 4.0, liquid_supply_t_k: float | None = None, source_available_dp_pa: float | None = None, min_balancing_valve_dp_pa: float = DEFAULT_MIN_BALANCING_VALVE_DP_PA, min_expansion_dp_pa: float = DEFAULT_MIN_EXPANSION_DP_PA
+dataclass EvaporatorParamsSI: is_enabled: bool = True, capacity_mode: EvaporatorCapacityMode = EvaporatorCapacityMode.COOLING_POWER, cooling_capacity_w: float = 5000.0, direct_mass_flow_kg_s: float = 0.03, secondary_volume_flow_m3_s: float = 0.0005, cycle_mode: CycleMode = CycleMode.SUBCRITICAL_DX, p_evap_pa: float | None = None, t_evap_sat_k: float | None = 263.15, useful_superheat_k: float = 6.0, recirculation_ratio: float = 1.0, secondary_delta_t_k: float = 5.0, secondary_supply_temp_k: float = 265.15, liquid_p_high_pa_override: float | None = None, liquid_t_cond_sat_k_override: float | None = None, liquid_subcooling_k_override: float | None = None, liquid_t_k_override: float | None = None, min_load_fraction: float = 1.0, internal_dp_pa: float = 0.0, evaporator_key: str | None = None, distributor_dp_pa: float = 0.0
 dataclass CompressorParamsSI: suction_p_abs_pa: float | None = None, suction_t_sat_k: float | None = 263.15, suction_superheat_k: float = 8.0, discharge_p_abs_pa: float | None = None, discharge_t_sat_k: float | None = 313.15, discharge_mode: CompressorDischargeMode = CompressorDischargeMode.ISENTROPIC_EFFICIENCY, discharge_temp_k: float = 358.15, isentropic_efficiency: float = 0.7, nominal_mass_flow_kg_s: float | None = None, min_capacity_fraction: float = 0.35, oil_circulation_ratio: float = 0.015
 dataclass CondenserParamsSI: is_transcritical_gas_cooler: bool = False, p_high_pa: float | None = None, t_cond_sat_k: float | None = 313.15, subcooling_k: float = 4.0, outlet_temp_k: float = 308.15, heat_rejection_w: float | None = None, internal_dp_pa: float = 0.0
 dataclass JunctionParamsSI: junction_kind: JunctionFittingKind = JunctionFittingKind.TEE_STRAIGHT, reducer_cone_angle_deg: float = 30.0, auto_area_change_loss: bool = True, extra_zeta: float = 0.0
@@ -549,9 +563,10 @@ class ProjectHistoryManager
   @contextmanager def transaction(self, description: str) -> Iterator[None]
 
 ### src/coolnet/project/models.py
-int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.units, coolnet.core.validation, coolnet.project.element_params
+int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.cycle_balance, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.thermo, coolnet.core.units, coolnet.core.validation, coolnet.project.element_params
 PROJECT_FORMAT_ID: Final[str] = 'coolnet-project'
-PROJECT_SCHEMA_VERSION: Final[int] = 3
+PROJECT_SCHEMA_VERSION: Final[int] = 4
+PHASE2_DISABLED_FLUIDS: Final[frozenset[str]] = frozenset({'R744', 'R717'})
 class ProjectModelError(ValueError)
   def __init__(self, issues: list[ValidationIssue] | tuple[ValidationIssue, ...]) -> None
 dataclass CanvasPoint2D: x: float, y: float
@@ -564,11 +579,17 @@ dataclass ZoneCalculationConfigSI: pressure_mode: NetworkPressureMode = NetworkP
 dataclass ProjectZoneSI: zone_id: str, name: str, zone_type: PipelineZone, fluid_name: str | None = None, secondary_fluid: SecondaryFluidSpecSI | None = None, archetype_hint: TreeArchetype | None = None, nodes: tuple[ProjectNodeSI, ...] = (), edges: tuple[ProjectEdgeSI, ...] = (), calculation: ZoneCalculationConfigSI = ZoneCalculationConfigSI(), engineering: ZoneEngineeringParamsSI | None = None, underlay: ProjectUnderlaySI | None = None
   def get_node(self, node_id: str) -> ProjectNodeSI
   def get_edge(self, edge_id: str) -> ProjectEdgeSI
-dataclass CoolNetProjectSI: metadata: ProjectMetadataSI, preferences: DisplayPreferencesSI = DisplayPreferencesSI(), zones: tuple[ProjectZoneSI, ...] = ()
+dataclass CircuitEvaporatorLinkSI: evaporator_key: str, liquid_node_id: str, suction_node_id: str
+dataclass CoupledCircuitSI: circuit_id: str, name: str, fluid_name: str, liquid_zone_id: str | None = None, suction_zone_id: str | None = None, discharge_zone_id: str | None = None, evaporator_links: tuple[CircuitEvaporatorLinkSI, ...] = ()
+  @property def zone_ids(self) -> tuple[str, ...]
+dataclass CoolNetProjectSI: metadata: ProjectMetadataSI, preferences: DisplayPreferencesSI = DisplayPreferencesSI(), zones: tuple[ProjectZoneSI, ...] = (), circuits: tuple[CoupledCircuitSI, ...] = ()
   def get_zone(self, zone_id: str) -> ProjectZoneSI
+  def get_circuit(self, circuit_id: str) -> CoupledCircuitSI
+  def find_circuit_for_zone(self, zone_id: str) -> CoupledCircuitSI | None
 def validate_project_underlay_si(underlay: ProjectUnderlaySI) -> None
 def utc_now_iso() -> str
 def validate_zone_document_si(zone: ProjectZoneSI) -> None
+def validate_coupled_circuit_si(circuit: CoupledCircuitSI) -> None
 def validate_project_si(project: CoolNetProjectSI) -> None
 def create_empty_project_si(*, name: str='Nowy projekt CoolNet', author: str='', description: str='', project_id: str | None=None, preferences: DisplayPreferencesSI=DisplayPreferencesSI(), now_utc: str | None=None) -> CoolNetProjectSI
 def has_same_content(first: CoolNetProjectSI, second: CoolNetProjectSI) -> bool
@@ -579,6 +600,8 @@ def remove_zone_edge(zone: ProjectZoneSI, edge_id: str) -> ProjectZoneSI
 def add_project_zone(project: CoolNetProjectSI, zone: ProjectZoneSI, *, now_utc: str | None=None) -> CoolNetProjectSI
 def replace_project_zone(project: CoolNetProjectSI, zone: ProjectZoneSI, *, now_utc: str | None=None) -> CoolNetProjectSI
 def remove_project_zone(project: CoolNetProjectSI, zone_id: str, *, now_utc: str | None=None) -> CoolNetProjectSI
+def upsert_project_circuit(project: CoolNetProjectSI, circuit: CoupledCircuitSI, *, now_utc: str | None=None) -> CoolNetProjectSI
+def remove_project_circuit(project: CoolNetProjectSI, circuit_id: str, *, now_utc: str | None=None) -> CoolNetProjectSI
 
 ### src/coolnet/project/persistence.py
 int: coolnet.catalog.losses, coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.project.element_params, coolnet.project.models
@@ -601,16 +624,19 @@ def load_autosave_file(project_path: Path | str) -> CoolNetProjectSI
 def discard_autosave_file(project_path: Path | str) -> bool
 
 ### src/coolnet/project/runner.py
-int: coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_diagnostics, coolnet.core.network_sizing, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.two_phase, coolnet.core.validation, coolnet.project.element_params, coolnet.project.models
+int: coolnet.catalog.models, coolnet.core.hydraulics, coolnet.core.network_balance, coolnet.core.network_diagnostics, coolnet.core.network_sizing, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.core.thermo, coolnet.core.two_phase, coolnet.core.validation, coolnet.core.valve_sizing, coolnet.project.circuit_runner, coolnet.project.element_params, coolnet.project.models
 class ZoneRunStatus(StrEnum): SOLVED='solved', NOT_READY='not_ready', FAILED='failed'
-dataclass ZoneCalculationReportSI: zone_id: str, zone_name: str, zone_type: PipelineZone, status: ZoneRunStatus, validated_network: ValidatedZoneNetworkSI | None = None, solution: ZoneNetworkSolverResultSI | None = None, diagnostics: ZoneNetworkDiagnosticsResultSI | None = None, issues: tuple[ValidationIssue, ...] = (), error_message: str | None = None
-dataclass ProjectCalculationReportSI: project_id: str, project_name: str, zone_reports: tuple[ZoneCalculationReportSI, ...], solved_count: int, not_ready_count: int, failed_count: int, is_all_solved: bool, is_all_diagnostics_ok: bool
+dataclass ZoneCalculationReportSI: zone_id: str, zone_name: str, zone_type: PipelineZone, status: ZoneRunStatus, validated_network: ValidatedZoneNetworkSI | None = None, solution: ZoneNetworkSolverResultSI | None = None, diagnostics: ZoneNetworkDiagnosticsResultSI | None = None, issues: tuple[ValidationIssue, ...] = (), error_message: str | None = None, secondary_balancing: SecondaryBalancingResultSI | None = None, liquid_expansion: LiquidExpansionBoundaryResultSI | None = None
+dataclass ProjectCalculationReportSI: project_id: str, project_name: str, zone_reports: tuple[ZoneCalculationReportSI, ...], solved_count: int, not_ready_count: int, failed_count: int, is_all_solved: bool, is_all_diagnostics_ok: bool, circuit_reports: tuple[CoupledCircuitReportSI, ...] = ()
   def get_zone_report(self, zone_id: str) -> ZoneCalculationReportSI
+  def get_circuit_report(self, circuit_id: str) -> CoupledCircuitReportSI
+dataclass CoupledCircuitSizingResultSI: circuit_id: str, liquid_sizing: NetworkSizingResultSI | None, suction_sizing: NetworkSizingResultSI | None, discharge_sizing: NetworkSizingResultSI | None, circuit_report: CoupledCircuitReportSI
 def check_zone_readiness_si(zone: ProjectZoneSI) -> tuple[ValidationIssue, ...]
 def build_zone_network_input_si(zone: ProjectZoneSI) -> ZoneNetworkInputSI
 def evaluate_project_zone_si(zone: ProjectZoneSI) -> ZoneCalculationReportSI
 def evaluate_project_si(project: CoolNetProjectSI) -> ProjectCalculationReportSI
 def auto_size_project_zone_si(zone: ProjectZoneSI, candidates: Sequence[PipeSnapshotSI], *, design_pressure_pa: float | None=None, allow_double_riser: bool=True) -> tuple[ProjectZoneSI, NetworkSizingResultSI]
+def auto_size_coupled_circuit_si(project: CoolNetProjectSI, circuit_id: str, candidates: Sequence[PipeSnapshotSI] | Mapping[PipelineZone, Sequence[PipeSnapshotSI]], *, design_pressure_pa: float | None=None, allow_double_riser: bool=True) -> tuple[CoolNetProjectSI, CoupledCircuitSizingResultSI]
 
 ### src/coolnet/project/templates.py
 int: coolnet.catalog.factory_data, coolnet.catalog.losses, coolnet.catalog.models, coolnet.catalog.repository, coolnet.core.network_balance, coolnet.core.network_solver, coolnet.core.network_topology, coolnet.core.pipe_solver, coolnet.core.refrigeration_diag, coolnet.core.secondary_fluids, coolnet.project.element_params, coolnet.project.models

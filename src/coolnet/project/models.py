@@ -10,7 +10,8 @@ from datetime import UTC, datetime
 from typing import Final, TypeGuard
 
 from coolnet.catalog.losses import InstalledFittingSI
-from coolnet.catalog.models import PipeSnapshotSI
+from coolnet.catalog.models import PipeSnapshotSI, normalize_fluid_token
+from coolnet.core.cycle_balance import CycleMode
 from coolnet.core.hydraulics import AreaChangeSpecSI
 from coolnet.core.network_balance import LeafFlowBoundarySI, PartLoadMode
 from coolnet.core.network_solver import (
@@ -25,6 +26,7 @@ from coolnet.core.network_solver import (
 from coolnet.core.network_topology import NodeRole, TreeArchetype
 from coolnet.core.pipe_solver import SecondaryFluidSpecSI
 from coolnet.core.refrigeration_diag import PipelineZone, ZoneDesignCriteriaSI
+from coolnet.core.thermo import ThermoError, resolve_fluid
 from coolnet.core.units import P_ATM_MAX_PA, P_ATM_MIN_PA, STANDARD_ATMOSPHERE_PA
 from coolnet.core.validation import ValidationIssue, ValidationSeverity
 from coolnet.project.element_params import (
@@ -38,7 +40,29 @@ from coolnet.project.element_params import (
 )
 
 PROJECT_FORMAT_ID: Final[str] = "coolnet-project"
-PROJECT_SCHEMA_VERSION: Final[int] = 3
+PROJECT_SCHEMA_VERSION: Final[int] = 4
+PHASE2_DISABLED_FLUIDS: Final[frozenset[str]] = frozenset({"R744", "R717"})
+_PHASE2_DISABLED_TOKENS: Final[dict[str, str]] = {
+    "CO2": "R744",
+    "R744": "R744",
+    "NH3": "R717",
+    "AMMONIA": "R717",
+    "R717": "R717",
+}
+_DISALLOWED_CIRCUIT_CANONICAL_FLUIDS: Final[frozenset[str]] = frozenset(
+    {"R744", "R717", "Water", "R718"}
+)
+
+
+def _is_phase2_disabled_fluid(fluid_name: str) -> bool:
+    if not isinstance(fluid_name, str) or not fluid_name.strip():
+        return False
+    try:
+        canonical = resolve_fluid(fluid_name).canonical_name
+    except ThermoError:
+        token = normalize_fluid_token(fluid_name)
+        canonical = _PHASE2_DISABLED_TOKENS.get(token, token)
+    return canonical in PHASE2_DISABLED_FLUIDS
 
 
 class ProjectModelError(ValueError):
@@ -508,12 +532,50 @@ class ProjectZoneSI:
 
 
 @dataclass(frozen=True, slots=True)
+class CircuitEvaporatorLinkSI:
+    evaporator_key: str
+    liquid_node_id: str
+    suction_node_id: str
+
+    def __post_init__(self) -> None:
+        issues: list[ValidationIssue] = []
+        _req_str(self.evaporator_key, "evaporator_key", issues)
+        _req_str(self.liquid_node_id, "liquid_node_id", issues)
+        _req_str(self.suction_node_id, "suction_node_id", issues)
+        if issues:
+            raise ProjectModelError(issues)
+
+
+@dataclass(frozen=True, slots=True)
+class CoupledCircuitSI:
+    circuit_id: str
+    name: str
+    fluid_name: str
+    liquid_zone_id: str | None = None
+    suction_zone_id: str | None = None
+    discharge_zone_id: str | None = None
+    evaporator_links: tuple[CircuitEvaporatorLinkSI, ...] = ()
+
+    def __post_init__(self) -> None:
+        validate_coupled_circuit_si(self)
+
+    @property
+    def zone_ids(self) -> tuple[str, ...]:
+        return tuple(
+            zid
+            for zid in (self.liquid_zone_id, self.suction_zone_id, self.discharge_zone_id)
+            if zid is not None
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class CoolNetProjectSI:
     """Główny niemutowalny dokument wielostrefowego projektu CoolNet w SI."""
 
     metadata: ProjectMetadataSI
     preferences: DisplayPreferencesSI = DisplayPreferencesSI()
     zones: tuple[ProjectZoneSI, ...] = ()
+    circuits: tuple[CoupledCircuitSI, ...] = ()
 
     def __post_init__(self) -> None:
         validate_project_si(self)
@@ -524,6 +586,18 @@ class CoolNetProjectSI:
             if zone.zone_id == zone_id:
                 return zone
         raise KeyError(zone_id)
+
+    def get_circuit(self, circuit_id: str) -> CoupledCircuitSI:
+        for circuit in self.circuits:
+            if circuit.circuit_id == circuit_id:
+                return circuit
+        raise KeyError(circuit_id)
+
+    def find_circuit_for_zone(self, zone_id: str) -> CoupledCircuitSI | None:
+        for circuit in self.circuits:
+            if zone_id in circuit.zone_ids:
+                return circuit
+        return None
 
 
 def utc_now_iso() -> str:
@@ -549,6 +623,14 @@ def validate_zone_document_si(zone: ProjectZoneSI) -> None:
         issues.append(_issue("CONFLICTING_FLUIDS", "fluid_name", "Wykluczające się czynniki."))
     if zone.fluid_name is not None:
         _req_str(zone.fluid_name, "fluid_name", issues)
+        if _is_phase2_disabled_fluid(zone.fluid_name):
+            issues.append(
+                _issue(
+                    "UNSUPPORTED_PHASE2_FLUID",
+                    "fluid_name",
+                    f"Fluid {zone.fluid_name!r} is disabled in Phase 2.",
+                )
+            )
     if zone.secondary_fluid is not None:
         if not isinstance(zone.secondary_fluid, SecondaryFluidSpecSI):
             issues.append(_issue("INVALID_SECONDARY", "secondary_fluid", "Błędny typ glikolu."))
@@ -563,6 +645,7 @@ def validate_zone_document_si(zone: ProjectZoneSI) -> None:
                 le=0.6,
             )
     node_ids: set[str] = set()
+    evap_keys: set[str] = set()
     if not isinstance(zone.nodes, tuple):
         issues.append(_issue("INVALID_NODES", "nodes", "Wymagana krotka węzłów."))
     else:
@@ -578,7 +661,7 @@ def validate_zone_document_si(zone: ProjectZoneSI) -> None:
                     _req_str(node.symbol_kind, f"nodes[{node.node_id}].symbol_kind", issues)
                 if node.engineering is not None:
                     try:
-                        validate_node_engineering_params_si(node.engineering)
+                        v_eng = validate_node_engineering_params_si(node.engineering)
                     except ElementParamsError as exc:
                         issues.append(
                             _issue(
@@ -587,6 +670,47 @@ def validate_zone_document_si(zone: ProjectZoneSI) -> None:
                                 str(exc),
                             )
                         )
+                    else:
+                        if (
+                            v_eng.condenser is not None
+                            and v_eng.condenser.is_transcritical_gas_cooler is True
+                        ):
+                            issues.append(
+                                _issue(
+                                    "TRANSCRITICAL_MODE_DISABLED",
+                                    (
+                                        f"nodes[{node.node_id}].engineering"
+                                        ".condenser.is_transcritical_gas_cooler"
+                                    ),
+                                    "Transcritical gas cooler mode is disabled in Phase 2.",
+                                )
+                            )
+                        if v_eng.evaporator is not None:
+                            if v_eng.evaporator.cycle_mode == CycleMode.TRANSCRITICAL_DX:
+                                issues.append(
+                                    _issue(
+                                        "TRANSCRITICAL_MODE_DISABLED",
+                                        (
+                                            f"nodes[{node.node_id}].engineering"
+                                            ".evaporator.cycle_mode"
+                                        ),
+                                        "Transcritical DX mode is disabled in Phase 2.",
+                                    )
+                                )
+                            if v_eng.evaporator.evaporator_key is not None:
+                                if v_eng.evaporator.evaporator_key in evap_keys:
+                                    issues.append(
+                                        _issue(
+                                            "DUPLICATE_EVAPORATOR_KEY",
+                                            (
+                                                f"nodes[{node.node_id}].engineering"
+                                                ".evaporator.evaporator_key"
+                                            ),
+                                            v_eng.evaporator.evaporator_key,
+                                        )
+                                    )
+                                else:
+                                    evap_keys.add(v_eng.evaporator.evaporator_key)
     edge_ids: set[str] = set()
     if not isinstance(zone.edges, tuple):
         issues.append(_issue("INVALID_EDGES", "edges", "Wymagana krotka krawędzi."))
@@ -664,28 +788,211 @@ def validate_zone_document_si(zone: ProjectZoneSI) -> None:
         raise ProjectModelError(issues)
 
 
+def validate_coupled_circuit_si(circuit: CoupledCircuitSI) -> None:
+    issues: list[ValidationIssue] = []
+    _req_str(circuit.circuit_id, "circuit_id", issues)
+    _req_str(circuit.name, "name", issues)
+    _req_str(circuit.fluid_name, "fluid_name", issues)
+    if isinstance(circuit.fluid_name, str) and circuit.fluid_name.strip():
+        if _is_phase2_disabled_fluid(circuit.fluid_name):
+            issues.append(
+                _issue(
+                    "UNSUPPORTED_PHASE2_FLUID",
+                    "fluid_name",
+                    f"Fluid {circuit.fluid_name!r} is disabled in Phase 2.",
+                )
+            )
+        else:
+            try:
+                canonical = resolve_fluid(circuit.fluid_name).canonical_name
+            except ThermoError as exc:
+                issues.append(_issue("INVALID_CIRCUIT_FLUID", "fluid_name", str(exc)))
+            else:
+                if canonical in _DISALLOWED_CIRCUIT_CANONICAL_FLUIDS:
+                    code = (
+                        "UNSUPPORTED_PHASE2_FLUID"
+                        if canonical in PHASE2_DISABLED_FLUIDS
+                        else "INVALID_CIRCUIT_FLUID"
+                    )
+                    issues.append(
+                        _issue(
+                            code,
+                            "fluid_name",
+                            f"Fluid {canonical!r} is not allowed for CoupledCircuitSI.",
+                        )
+                    )
+
+    slots = (
+        ("liquid_zone_id", circuit.liquid_zone_id),
+        ("suction_zone_id", circuit.suction_zone_id),
+        ("discharge_zone_id", circuit.discharge_zone_id),
+    )
+    present_count = 0
+    seen_slot_ids: set[str] = set()
+    for slot_name, zid in slots:
+        if zid is None:
+            continue
+        present_count += 1
+        _req_str(zid, slot_name, issues)
+        if isinstance(zid, str) and zid.strip():
+            if zid in seen_slot_ids:
+                issues.append(_issue("DUPLICATE_CIRCUIT_ZONE", slot_name, zid))
+            else:
+                seen_slot_ids.add(zid)
+    if present_count < 2:
+        issues.append(
+            _issue(
+                "INSUFFICIENT_CIRCUIT_ZONES",
+                "zone_ids",
+                "CoupledCircuitSI requires at least 2 assigned zone slots.",
+            )
+        )
+
+    if not isinstance(circuit.evaporator_links, tuple):
+        issues.append(
+            _issue(
+                "INVALID_EVAPORATOR_LINK",
+                "evaporator_links",
+                "Expected tuple of CircuitEvaporatorLinkSI.",
+            )
+        )
+    else:
+        if circuit.evaporator_links and (
+            circuit.liquid_zone_id is None or circuit.suction_zone_id is None
+        ):
+            issues.append(
+                _issue(
+                    "INVALID_EVAPORATOR_LINK",
+                    "evaporator_links",
+                    "evaporator_links require both liquid_zone_id and suction_zone_id.",
+                )
+            )
+        seen_keys: set[str] = set()
+        seen_liq_nodes: set[str] = set()
+        seen_suc_nodes: set[str] = set()
+        for link in circuit.evaporator_links:
+            if not isinstance(link, CircuitEvaporatorLinkSI):
+                issues.append(
+                    _issue(
+                        "INVALID_EVAPORATOR_LINK",
+                        "evaporator_links",
+                        "Expected CircuitEvaporatorLinkSI.",
+                    )
+                )
+                continue
+            if link.evaporator_key in seen_keys:
+                issues.append(
+                    _issue("DUPLICATE_EVAPORATOR_KEY", "evaporator_links", link.evaporator_key)
+                )
+            else:
+                seen_keys.add(link.evaporator_key)
+            if link.liquid_node_id in seen_liq_nodes:
+                issues.append(
+                    _issue("DUPLICATE_LIQUID_NODE", "evaporator_links", link.liquid_node_id)
+                )
+            else:
+                seen_liq_nodes.add(link.liquid_node_id)
+            if link.suction_node_id in seen_suc_nodes:
+                issues.append(
+                    _issue("DUPLICATE_SUCTION_NODE", "evaporator_links", link.suction_node_id)
+                )
+            else:
+                seen_suc_nodes.add(link.suction_node_id)
+
+    if issues:
+        raise ProjectModelError(issues)
+
+
 def validate_project_si(project: CoolNetProjectSI) -> None:
     """Waliduje spójność dokumentową projektu wielostrefowego (Poziom A)."""
     issues: list[ValidationIssue] = []
-    # [FIX] Zawinieto linie walidacji typu DisplayPreferencesSI przekraczajaca 100 znakow
-    # w funkcji validate_project_si zgodnie ze standardem formatowania ruff E501.
     if not isinstance(project.metadata, ProjectMetadataSI):
         issues.append(_issue("INVALID_METADATA", "metadata", "Wymagany ProjectMetadataSI."))
     if not isinstance(project.preferences, DisplayPreferencesSI):
         issues.append(
             _issue("INVALID_PREFERENCES", "preferences", "Wymagany DisplayPreferencesSI.")
         )
+    zones_by_id: dict[str, ProjectZoneSI] = {}
     if not isinstance(project.zones, tuple):
         issues.append(_issue("INVALID_ZONES", "zones", "Wymagana krotka stref."))
     else:
-        seen_zones: set[str] = set()
         for zone in project.zones:
             if not isinstance(zone, ProjectZoneSI):
                 issues.append(_issue("INVALID_ZONE", "zones", "Wymagany ProjectZoneSI."))
-            elif zone.zone_id in seen_zones:
+            elif zone.zone_id in zones_by_id:
                 issues.append(_issue("DUPLICATE_ZONE_ID", "zones", zone.zone_id))
             else:
-                seen_zones.add(zone.zone_id)
+                zones_by_id[zone.zone_id] = zone
+
+    if not isinstance(project.circuits, tuple):
+        issues.append(_issue("INVALID_CIRCUITS", "circuits", "Expected tuple of CoupledCircuitSI."))
+    else:
+        seen_circuit_ids: set[str] = set()
+        zone_to_circuit: dict[str, str] = {}
+        for circuit in project.circuits:
+            if not isinstance(circuit, CoupledCircuitSI):
+                issues.append(_issue("INVALID_CIRCUIT", "circuits", "Expected CoupledCircuitSI."))
+                continue
+            if circuit.circuit_id in seen_circuit_ids:
+                issues.append(_issue("DUPLICATE_CIRCUIT_ID", "circuits", circuit.circuit_id))
+            else:
+                seen_circuit_ids.add(circuit.circuit_id)
+
+            try:
+                circuit_canonical = resolve_fluid(circuit.fluid_name).canonical_name
+            except ThermoError:
+                circuit_canonical = None
+
+            slot_specs = (
+                ("liquid_zone_id", circuit.liquid_zone_id, PipelineZone.LIQUID),
+                ("suction_zone_id", circuit.suction_zone_id, PipelineZone.SUCTION),
+                ("discharge_zone_id", circuit.discharge_zone_id, PipelineZone.DISCHARGE),
+            )
+            for slot_name, zid, expected_type in slot_specs:
+                if zid is None:
+                    continue
+                field = f"circuits[{circuit.circuit_id}].{slot_name}"
+                zone = zones_by_id.get(zid)
+                if zone is None:
+                    issues.append(_issue("DANGLING_CIRCUIT_ZONE", field, zid))
+                    continue
+                if zone.zone_type != expected_type or zone.secondary_fluid is not None:
+                    issues.append(_issue("INVALID_CIRCUIT_ZONE_TYPE", field, zid))
+                if zid in zone_to_circuit:
+                    issues.append(_issue("ZONE_ALREADY_IN_CIRCUIT", field, zid))
+                else:
+                    zone_to_circuit[zid] = circuit.circuit_id
+                if zone.fluid_name is not None:
+                    try:
+                        zone_canonical = resolve_fluid(zone.fluid_name).canonical_name
+                    except ThermoError:
+                        zone_canonical = None
+                    if circuit_canonical is None or zone_canonical != circuit_canonical:
+                        issues.append(_issue("CIRCUIT_FLUID_MISMATCH", field, zid))
+
+            liq_zone = (
+                zones_by_id.get(circuit.liquid_zone_id)
+                if circuit.liquid_zone_id is not None
+                else None
+            )
+            suc_zone = (
+                zones_by_id.get(circuit.suction_zone_id)
+                if circuit.suction_zone_id is not None
+                else None
+            )
+            liq_nodes = {n.node_id for n in liq_zone.nodes} if liq_zone is not None else set()
+            suc_nodes = {n.node_id for n in suc_zone.nodes} if suc_zone is not None else set()
+            links_field = f"circuits[{circuit.circuit_id}].evaporator_links"
+            for link in circuit.evaporator_links:
+                if liq_zone is not None and link.liquid_node_id not in liq_nodes:
+                    issues.append(
+                        _issue("DANGLING_EVAPORATOR_LINK", links_field, link.liquid_node_id)
+                    )
+                if suc_zone is not None and link.suction_node_id not in suc_nodes:
+                    issues.append(
+                        _issue("DANGLING_EVAPORATOR_LINK", links_field, link.suction_node_id)
+                    )
+
     if issues:
         raise ProjectModelError(issues)
 
@@ -720,6 +1027,7 @@ def has_same_content(first: CoolNetProjectSI, second: CoolNetProjectSI) -> bool:
         aligned_meta == second.metadata
         and first.preferences == second.preferences
         and first.zones == second.zones
+        and first.circuits == second.circuits
     )
 
 
@@ -804,14 +1112,30 @@ def replace_project_zone(
         raise ProjectModelError([_issue("INVALID_ZONE", "zone", "Wymagany ProjectZoneSI.")])
     if not any(existing.zone_id == zone.zone_id for existing in project.zones):
         raise ProjectModelError([_issue("ZONE_NOT_FOUND", "zone_id", zone.zone_id)])
-    # [FIX] Zawinieto wyrazenia krotkowe stref w replace_project_zone oraz
-    # remove_project_zone ponizej 100 znakow na linie (ruff E501).
     ts = utc_now_iso() if now_utc is None else now_utc
     meta = replace(project.metadata, updated_at_utc=ts)
     zones = tuple(
         zone if existing.zone_id == zone.zone_id else existing for existing in project.zones
     )
-    return replace(project, metadata=meta, zones=zones)
+    zone_node_ids = {n.node_id for n in zone.nodes}
+    updated_circuits: list[CoupledCircuitSI] = []
+    for circuit in project.circuits:
+        if circuit.evaporator_links and (
+            circuit.liquid_zone_id == zone.zone_id or circuit.suction_zone_id == zone.zone_id
+        ):
+            filtered_links = tuple(
+                link
+                for link in circuit.evaporator_links
+                if (circuit.liquid_zone_id != zone.zone_id or link.liquid_node_id in zone_node_ids)
+                and (
+                    circuit.suction_zone_id != zone.zone_id
+                    or link.suction_node_id in zone_node_ids
+                )
+            )
+            if filtered_links != circuit.evaporator_links:
+                circuit = replace(circuit, evaporator_links=filtered_links)
+        updated_circuits.append(circuit)
+    return replace(project, metadata=meta, zones=zones, circuits=tuple(updated_circuits))
 
 
 def remove_project_zone(
@@ -823,4 +1147,57 @@ def remove_project_zone(
     ts = utc_now_iso() if now_utc is None else now_utc
     meta = replace(project.metadata, updated_at_utc=ts)
     remaining = tuple(z for z in project.zones if z.zone_id != zone_id)
-    return replace(project, metadata=meta, zones=remaining)
+    updated_circuits: list[CoupledCircuitSI] = []
+    for circuit in project.circuits:
+        if zone_id not in circuit.zone_ids:
+            updated_circuits.append(circuit)
+            continue
+        new_liq = None if circuit.liquid_zone_id == zone_id else circuit.liquid_zone_id
+        new_suc = None if circuit.suction_zone_id == zone_id else circuit.suction_zone_id
+        new_dis = None if circuit.discharge_zone_id == zone_id else circuit.discharge_zone_id
+        if sum(slot is not None for slot in (new_liq, new_suc, new_dis)) < 2:
+            continue
+        new_links = (
+            () if (new_liq is None or new_suc is None) else circuit.evaporator_links
+        )
+        updated_circuits.append(
+            replace(
+                circuit,
+                liquid_zone_id=new_liq,
+                suction_zone_id=new_suc,
+                discharge_zone_id=new_dis,
+                evaporator_links=new_links,
+            )
+        )
+    return replace(project, metadata=meta, zones=remaining, circuits=tuple(updated_circuits))
+
+
+def upsert_project_circuit(
+    project: CoolNetProjectSI, circuit: CoupledCircuitSI, *, now_utc: str | None = None
+) -> CoolNetProjectSI:
+    if not isinstance(circuit, CoupledCircuitSI):
+        raise ProjectModelError(
+            [_issue("INVALID_CIRCUIT", "circuit", "Expected CoupledCircuitSI.")]
+        )
+    ts = utc_now_iso() if now_utc is None else now_utc
+    meta = replace(project.metadata, updated_at_utc=ts)
+    exists = any(existing.circuit_id == circuit.circuit_id for existing in project.circuits)
+    if exists:
+        circuits = tuple(
+            circuit if existing.circuit_id == circuit.circuit_id else existing
+            for existing in project.circuits
+        )
+    else:
+        circuits = (*project.circuits, circuit)
+    return replace(project, metadata=meta, circuits=circuits)
+
+
+def remove_project_circuit(
+    project: CoolNetProjectSI, circuit_id: str, *, now_utc: str | None = None
+) -> CoolNetProjectSI:
+    if not any(existing.circuit_id == circuit_id for existing in project.circuits):
+        raise ProjectModelError([_issue("CIRCUIT_NOT_FOUND", "circuit_id", circuit_id)])
+    ts = utc_now_iso() if now_utc is None else now_utc
+    meta = replace(project.metadata, updated_at_utc=ts)
+    remaining = tuple(c for c in project.circuits if c.circuit_id != circuit_id)
+    return replace(project, metadata=meta, circuits=remaining)
