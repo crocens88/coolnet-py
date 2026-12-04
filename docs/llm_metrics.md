@@ -119,6 +119,7 @@
 | 2026-12-04 11:20 | 2B-2_runner_circuit_integration | Programista | auto | default | 2 | 2455 | 21997 | - | OK | src\coolnet\project\runner.py; src\coolnet\project\__init__.py; tests\test_m4_acceptance.py; tests\test_project_circuit_integration.py | cleanup_f401 |
 | 2026-12-04 11:24 | 2B-3_calc_coordinator_circuits | Programista | auto | default | 0 | 1455 | 13441 | - | FAIL | src\coolnet\ui\calc_coordinator.py; tests\test_ui_calc_coordinator.py | wdrozenie |
 | 2026-12-04 11:25 | 2B-3_calc_coordinator_circuits | Programista | auto | default | 1 | 1444 | 13322 | - | OK | src\coolnet\ui\calc_coordinator.py; tests\test_ui_calc_coordinator.py | poprawka testu DisplayPreferencesSI |
+| 2026-12-04 11:33 | sesja3_krok3A_cross_validation | Programista | auto | default | 0 | 799 | 7060 | - | OK | tests\test_phase2_cross_validation.py | wdrozenie |
 
 ## Podsumowanie wedlug modelu
 
@@ -128,4 +129,4 @@
 | Carbon | 13 | 25 | 18955 | 187662 | 14436 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |
 | Gemini | 1 | 1 | 5699 | 79098 | 79098 | - |
-| auto | 48 | 37 | 110790 | 1039541 | 21657 | - |
+| auto | 49 | 37 | 111589 | 1046601 | 21359 | - |
