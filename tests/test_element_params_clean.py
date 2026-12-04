@@ -45,6 +45,9 @@ def test_zone_engineering_params_clean_fields_validation_and_dict_roundtrip() ->
         "liquid_supply_t_cond_sat_k",
         "liquid_supply_subcooling_k",
         "liquid_supply_t_k",
+        "source_available_dp_pa",
+        "min_balancing_valve_dp_pa",
+        "min_expansion_dp_pa",
     )
     params = validate_zone_engineering_params_si(
         ZoneEngineeringParamsSI(

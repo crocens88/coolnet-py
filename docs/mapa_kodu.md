@@ -66,7 +66,7 @@
 - src/coolnet/ui/underlay_renderer.py
 - src/coolnet/ui/unit_presenter.py
 - src/coolnet/ui/workbench_helpers.py
-- tests/: 68 plikow
+- tests/: 69 plikow
 
 ## 2. Zrealizowane moduły i kontrakty techniczne
 

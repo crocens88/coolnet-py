@@ -120,12 +120,16 @@
 | 2026-12-04 11:24 | 2B-3_calc_coordinator_circuits | Programista | auto | default | 0 | 1455 | 13441 | - | FAIL | src\coolnet\ui\calc_coordinator.py; tests\test_ui_calc_coordinator.py | wdrozenie |
 | 2026-12-04 11:25 | 2B-3_calc_coordinator_circuits | Programista | auto | default | 1 | 1444 | 13322 | - | OK | src\coolnet\ui\calc_coordinator.py; tests\test_ui_calc_coordinator.py | poprawka testu DisplayPreferencesSI |
 | 2026-12-04 11:33 | sesja3_krok3A_cross_validation | Programista | auto | default | 0 | 799 | 7060 | - | OK | tests\test_phase2_cross_validation.py | wdrozenie |
+| 2026-12-04 11:38 | qa_phase2_core_v0.10.0 | Tester | Sredni | default | 0 | 641 | 6999 | - | FAIL | scripts\llm_log.ps1; tests\test_qa_phase2_core.py | blind-start QA fazy 2 + poprawka PathType Leaf w llm_log.ps1 |
+| 2026-12-04 12:00 | qa_phase2_core_v0.10.0 | Tester | Sredni | default | 1 | 1128 | 12227 | - | FAIL | scripts\llm_log.ps1; tests\test_qa_phase2_core.py; tests\test_element_params_clean.py; tests\test_engineering_cards.py | aktualizacja 2 starych asercji fazy 2 + korekta testow slepego startu |
+| 2026-12-04 12:03 | qa_phase2_core_v0.10.0 | Tester | Sredni | default | 2 | 1142 | 12363 | - | FAIL | scripts\llm_log.ps1; tests\test_qa_phase2_core.py; tests\test_element_params_clean.py; tests\test_engineering_cards.py | domkniecie testu nadkrytycznosci w evaluate_coupled_circuit_si |
+| 2026-12-04 12:06 | qa_phase2_core_v0.10.0 | Tester | Sredni | default | 3 | 1148 | 12422 | - | OK | scripts\llm_log.ps1; tests\test_qa_phase2_core.py; tests\test_element_params_clean.py; tests\test_engineering_cards.py | finalne domkniecie testu nadkrytycznosci na wezle skraplacza |
 
 ## Podsumowanie wedlug modelu
 
 | Model | Sesje | Poprawki | Linie_kodu | Suma_tok_est | Srednio_tok | Sr_myslenie_s |
 |---|---:|---:|---:|---:|---:|---:|
-| Sredni | 52 | 53 | 134215 | 1318225 | 25350 | - |
+| Sredni | 56 | 59 | 138274 | 1362236 | 24326 | - |
 | Carbon | 13 | 25 | 18955 | 187662 | 14436 | - |
 | NEON | 1 | 1 | 1585 | 31810 | 31810 | - |
 | Gemini | 1 | 1 | 5699 | 79098 | 79098 | - |

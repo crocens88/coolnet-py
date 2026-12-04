@@ -292,7 +292,7 @@ def test_invalid_inputs_raise_engineering_cards_error_ascii(local_tk_root: tk.Tk
         assert all(ord(ch) < 128 for ch in str(exc_txt.value))
 
         section.bind_node(default_node_params_for_kind(NodeDeviceKind.COMPRESSOR), prefs)
-        section.set_field_value("isentropic_efficiency", "0.1")
+        section.set_field_value("isentropic_efficiency", "0.0")
         with pytest.raises(EngineeringCardsError) as exc_eta:
             section.build_node_params(None, prefs)
         assert all(ord(ch) < 128 for ch in str(exc_eta.value))

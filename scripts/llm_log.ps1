@@ -73,7 +73,7 @@ switch ($Action) {
         foreach ($f in $Files) {
             if ([string]::IsNullOrWhiteSpace($f)) { continue }
             $full = if ([System.IO.Path]::IsPathRooted($f)) { $f } else { Join-Path $PWD $f }
-            if (Test-Path $full) {
+            if (Test-Path -LiteralPath $full -PathType Leaf) {
                 $content = [System.IO.File]::ReadAllText($full, $utf8)
                 $lineCount = ($content -split "`r?`n").Count
                 $totalLines += $lineCount
